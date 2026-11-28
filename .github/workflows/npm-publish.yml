@@ -1,0 +1,157 @@
+name: Publish @ergo-nipopow-v2/light-wasm to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run full build, tarball consumer test & npm publish --dry-run without publishing"
+        required: true
+        type: boolean
+        default: false
+      use_oidc_trusted_publisher:
+        description: "Use npm OIDC Trusted Publishing (when no NPM_TOKEN secret is set)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: "npm-publish-light-wasm"
+  cancel-in-progress: false
+
+jobs:
+  publish-npm:
+    name: Build WASM, Verify Consumer Tarball & Publish with Provenance
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Verify SDK parity, profile certification & light-verifier unit tests
+        run: |
+          cmp -s web/nipopow-v2.js packages/light-wasm/index.js
+          python3 scripts/certify_profiles.py
+          cargo test --locked --release -p ergo-nipopow-v2-light
+
+      - name: Build locked wasm32-unknown-unknown verifier binary
+        run: |
+          cargo build --locked -p ergo-nipopow-v2-light --no-default-features --target wasm32-unknown-unknown --release
+          cp target/wasm32-unknown-unknown/release/ergo_nipopow_v2_light.wasm packages/light-wasm/ergo_nipopow_v2_light.wasm
+          sha256sum packages/light-wasm/ergo_nipopow_v2_light.wasm
+          ls -lh packages/light-wasm/ergo_nipopow_v2_light.wasm
+
+      - name: Pack tarball & run isolated consumer install + mainnet v0.4.0 verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/npm-pkg /tmp/npm-consumer /tmp/release-assets
+          (cd packages/light-wasm && npm pack --pack-destination /tmp/npm-pkg)
+          TGZ=$(ls /tmp/npm-pkg/*.tgz)
+          echo "Packed tarball: $TGZ"
+          ls -lh "$TGZ"
+          tar -tzf "$TGZ"
+          for req_file in package/package.json package/index.js package/index.d.ts package/README.md package/ergo_nipopow_v2_light.wasm; do
+            tar -tzf "$TGZ" | grep -qx "$req_file"
+          done
+
+          gh release download v0.4.0 -R "a-shannon/ergo-nipopow-v2" -D /tmp/release-assets \
+            -p "ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin.gz" \
+            -p "tail-1819645-1827840.u32le.gz" \
+            -p "SHA256SUMS.txt"
+          (cd /tmp/release-assets && grep -E '  (ergo-mainnet-1827840-prod128-zisk-stir\.npv2\.bin\.gz|tail-1819645-1827840\.u32le\.gz)$' SHA256SUMS.txt | sha256sum -c -)
+
+          (cd /tmp/npm-consumer && npm init -y >/dev/null && npm install --no-audit --no-fund "$TGZ")
+          cat <<'EOF' > /tmp/npm-consumer/smoke.mjs
+          import { readFileSync } from "node:fs";
+          import { createRequire } from "node:module";
+          import { NiPoPoWV2Wasm, parseJsonLosslessInts, encodeVlqUint } from "@ergo-nipopow-v2/light-wasm";
+
+          const require = createRequire(import.meta.url);
+          const wasmPath = require.resolve("@ergo-nipopow-v2/light-wasm/ergo_nipopow_v2_light.wasm");
+          const wasm = readFileSync(wasmPath);
+
+          const parsed = parseJsonLosslessInts('{"value":9007199254740993,"small":42}');
+          if (parsed.value !== "9007199254740993" || parsed.small !== 42) {
+            throw new Error("lossless Long JSON failed");
+          }
+          encodeVlqUint(parsed.value);
+
+          const cert = readFileSync("/tmp/release-assets/ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin.gz");
+          const tail = readFileSync("/tmp/release-assets/tail-1819645-1827840.u32le.gz");
+          const ext = readFileSync(process.env.GITHUB_WORKSPACE + "/crates/ergo-nipopow-v2-light/testdata/extension_1827841_1827976.u32le");
+
+          const client = await NiPoPoWV2Wasm.load(wasm);
+          const v = client.verifyCert(cert, tail);
+          if (v.profile !== "V2Production128" || v.tip_height !== 1827840 || v.openvm_half_verified !== false) {
+            throw new Error("unexpected verifyCert: " + JSON.stringify(v));
+          }
+          const e = client.extendTail(v.checkpoint_json, ext);
+          if (e.tip_height !== 1827976) {
+            throw new Error("unexpected extendTail: " + JSON.stringify(e));
+          }
+          console.log("NPM_CONSUMER_TARBALL_SMOKE_PASS: wasm=" + wasm.length + " tip=" + v.tip_height + "->" + e.tip_height);
+          EOF
+          (cd /tmp/npm-consumer && node smoke.mjs)
+
+      - name: Check npm publish dry-run or publish live with Sigstore provenance
+        env:
+          HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          USE_OIDC: ${{ inputs.use_oidc_trusted_publisher }}
+        run: |
+          PKG_NAME=$(node -p "require('./packages/light-wasm/package.json').name")
+          PKG_VER=$(node -p "require('./packages/light-wasm/package.json').version")
+          echo "Target package: ${PKG_NAME}@${PKG_VER} (npm $(npm -v))"
+
+          if [ "$DRY_RUN" = "true" ]; then
+            (cd packages/light-wasm && npm publish --dry-run --access public)
+            echo "NPM_PUBLISH_DRY_RUN_PASS: ${PKG_NAME}@${PKG_VER}"
+            exit 0
+          fi
+
+          if npm view "${PKG_NAME}@${PKG_VER}" version >/dev/null 2>&1; then
+            echo "ERROR: ${PKG_NAME}@${PKG_VER} is already published on registry.npmjs.org. Bump packages/light-wasm/package.json first." >&2
+            exit 1
+          fi
+
+          if [ "$HAS_NPM_TOKEN" = "true" ]; then
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/publish.npmrc"
+            umask 077
+            printf 'registry=https://registry.npmjs.org/\n//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n' > "$NPM_CONFIG_USERCONFIG"
+          elif [ "$USE_OIDC" = "true" ]; then
+            unset NODE_AUTH_TOKEN
+          else
+            echo "ERROR: NPM_TOKEN secret is not configured in GitHub repository secrets (and use_oidc_trusted_publisher=false)." >&2
+            echo "Add a Granular Access Token with Read/Write access to @ergo-nipopow-v2 as repository secret NPM_TOKEN, then re-run this workflow." >&2
+            exit 1
+          fi
+
+          (cd packages/light-wasm && npm publish --registry https://registry.npmjs.org --provenance --access public)
+
+      - name: Verify live npmjs.org registry readback
+        if: ${{ !inputs.dry_run }}
+        run: |
+          PKG_NAME=$(node -p "require('./packages/light-wasm/package.json').name")
+          PKG_VER=$(node -p "require('./packages/light-wasm/package.json').version")
+          for i in 1 2 3 4 5 6; do
+            if npm view "${PKG_NAME}@${PKG_VER}" dist.integrity dist.tarball --json; then
+              echo "NPM_LIVE_READBACK_PASS: https://www.npmjs.com/package/${PKG_NAME}/v/${PKG_VER}"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "ERROR: Published package did not appear on registry.npmjs.org within timeout" >&2
+          exit 1

@@ -17,3 +17,5 @@ __pycache__/
 .env
 release-assets/
 work/
+packages/light-wasm/ergo_nipopow_v2_light.wasm
+packages/light-wasm/*.tgz

@@ -126,27 +126,45 @@ jobs:
             console.log("WEB_SDK_CI_PASS: profile=" + verified.profile + " tip=" + verified.tip_height + " -> " + extended.tip_height);
           '
 
-          echo "=== Verify npm package (@ergo-nipopow-v2/light-wasm) parity, lossless Long JSON & dry-run pack ==="
+          echo "=== Verify npm package (@ergo-nipopow-v2/light-wasm) parity, bundled .wasm pack & isolated consumer install ==="
           cmp -s web/nipopow-v2.js packages/light-wasm/index.js
-          (cd packages/light-wasm && npm pack --dry-run)
-          node --input-type=module -e '
-            import fs from "node:fs";
-            import { NiPoPoWV2Wasm, parseJsonLosslessInts, encodeVlqUint } from "./packages/light-wasm/index.js";
-            const parsed = parseJsonLosslessInts("{\"value\":9007199254740993,\"small\":42}");
-            if (parsed.value !== "9007199254740993" || parsed.small !== 42) {
-              throw new Error("lossless Long JSON failed: " + JSON.stringify(parsed));
-            }
-            encodeVlqUint(parsed.value);
-            const wasm = fs.readFileSync("target/wasm32-unknown-unknown/release/ergo_nipopow_v2_light.wasm");
-            const cert = fs.readFileSync("work-light/stir.npv2.bin.gz");
-            const tail = fs.readFileSync("work-light/tail.u32le.gz");
-            const client = await NiPoPoWV2Wasm.load(wasm);
-            const v = client.verifyCert(cert, tail);
-            if (v.profile !== "V2Production128" || v.openvm_half_verified !== false) {
-              throw new Error("unexpected npm verifyCert: " + JSON.stringify(v));
-            }
-            console.log("NPM_LIGHT_WASM_PACKAGE_CI_PASS");
-          '
+          cp target/wasm32-unknown-unknown/release/ergo_nipopow_v2_light.wasm packages/light-wasm/ergo_nipopow_v2_light.wasm
+          mkdir -p work-light/pkg work-light/consumer-test
+          (cd packages/light-wasm && npm pack --pack-destination "$PWD/../../work-light/pkg")
+          rm -f packages/light-wasm/ergo_nipopow_v2_light.wasm
+          TGZ=$(ls work-light/pkg/*.tgz)
+          tar -tzf "$TGZ" | grep -q '^package/ergo_nipopow_v2_light.wasm$'
+          (cd work-light/consumer-test && npm init -y >/dev/null && npm install --no-audit --no-fund "$PWD/../../$TGZ")
+          cat <<'EOF' > work-light/consumer-test/smoke.mjs
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createRequire } from "node:module";
+          import { NiPoPoWV2Wasm, parseJsonLosslessInts, encodeVlqUint } from "@ergo-nipopow-v2/light-wasm";
+
+          const parsed = parseJsonLosslessInts('{"value":9007199254740993,"small":42}');
+          if (parsed.value !== "9007199254740993" || parsed.small !== 42) {
+            throw new Error("lossless Long JSON failed: " + JSON.stringify(parsed));
+          }
+          encodeVlqUint(parsed.value);
+          const req = createRequire(import.meta.url);
+          const wasmPath = req.resolve("@ergo-nipopow-v2/light-wasm/ergo_nipopow_v2_light.wasm");
+          const wasm = fs.readFileSync(wasmPath);
+          const root = path.resolve(process.cwd(), "../..");
+          const cert = fs.readFileSync(path.join(root, "work-light/stir.npv2.bin.gz"));
+          const tail = fs.readFileSync(path.join(root, "work-light/tail.u32le.gz"));
+          const ext = fs.readFileSync(path.join(root, "crates/ergo-nipopow-v2-light/testdata/extension_1827841_1827976.u32le"));
+          const client = await NiPoPoWV2Wasm.load(wasm);
+          const v = client.verifyCert(cert, tail);
+          if (v.profile !== "V2Production128" || v.openvm_half_verified !== false || v.tip_height !== 1827840) {
+            throw new Error("unexpected npm verifyCert: " + JSON.stringify(v));
+          }
+          const e = client.extendTail(v.checkpoint_json, ext);
+          if (e.tip_height !== 1827976) {
+            throw new Error("unexpected npm extendTail: " + JSON.stringify(e));
+          }
+          console.log("NPM_LIGHT_WASM_PACKAGE_CI_PASS: wasm=" + wasm.length + " tip=" + v.tip_height + "->" + e.tip_height);
+          EOF
+          (cd work-light/consumer-test && node smoke.mjs)
 
           echo "=== Regression test: verify_exact_tail binds strictly to certified statement tip (PR #1) ==="
           NPV2_CERT_BIN="$PWD/release-assets/ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin" \

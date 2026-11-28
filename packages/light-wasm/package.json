@@ -10,13 +10,18 @@
     ".": {
       "types": "./index.d.ts",
       "import": "./index.js"
-    }
+    },
+    "./ergo_nipopow_v2_light.wasm": "./ergo_nipopow_v2_light.wasm"
   },
   "files": [
     "index.js",
     "index.d.ts",
+    "ergo_nipopow_v2_light.wasm",
     "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": [
     "ergo",
     "nipopow",
@@ -34,6 +39,9 @@
     "type": "git",
     "url": "https://github.com/a-shannon/ergo-nipopow-v2.git",
     "directory": "packages/light-wasm"
+  },
+  "bugs": {
+    "url": "https://github.com/a-shannon/ergo-nipopow-v2/issues"
   },
   "homepage": "https://a-shannon.github.io/ergo-nipopow-v2/",
   "engines": {
