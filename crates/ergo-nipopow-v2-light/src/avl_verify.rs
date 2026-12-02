@@ -181,7 +181,11 @@ impl<'a> SafeBatchAvlVerifier<'a> {
         let mut i: usize = 0;
         let mut num_nodes: usize = 0;
         let mut prev_leaf_next_key: Option<[u8; 32]> = None;
-        let mut stack: Vec<Box<Node>> = Vec::new();
+        // Track `(node, subtree_depth)` on the parse stack so a crafted degenerate
+        // post-order proof can NEVER construct a tree deeper than `height <= 255`,
+        // strictly bounding recursive `Node::label()` and `Drop` to <= 256 stack frames
+        // on both native threads and 1 MiB `wasm32` stacks.
+        let mut stack: Vec<(Box<Node>, usize)> = Vec::new();
 
         loop {
             let tag = *proof
@@ -205,7 +209,7 @@ impl<'a> SafeBatchAvlVerifier<'a> {
                     let mut d = [0u8; 32];
                     d.copy_from_slice(slice);
                     i += DIGEST_LEN;
-                    stack.push(Box::new(Node::LabelOnly(d)));
+                    stack.push((Box::new(Node::LabelOnly(d)), 0));
                     prev_leaf_next_key = None;
                 }
                 LEAF_IN_PACKAGED_PROOF => {
@@ -251,27 +255,39 @@ impl<'a> SafeBatchAvlVerifier<'a> {
                     i = val_end;
 
                     prev_leaf_next_key = Some(next_leaf_key);
-                    stack.push(Box::new(Node::Leaf {
-                        key,
-                        value: val_slice.to_vec(),
-                        next_leaf_key,
-                        label: None,
-                    }));
+                    stack.push((
+                        Box::new(Node::Leaf {
+                            key,
+                            value: val_slice.to_vec(),
+                            next_leaf_key,
+                            label: None,
+                        }),
+                        0,
+                    ));
                 }
                 0x00 | 0x01 | 0xff => {
                     let balance = tag as i8;
-                    let right = stack
+                    let (right, right_depth) = stack
                         .pop()
                         .ok_or_else(|| "ADProofs stack underflow on internal right child".to_string())?;
-                    let left = stack
+                    let (left, left_depth) = stack
                         .pop()
                         .ok_or_else(|| "ADProofs stack underflow on internal left child".to_string())?;
-                    stack.push(Box::new(Node::Internal {
-                        balance,
-                        left,
-                        right,
-                        label: None,
-                    }));
+                    let depth = left_depth.max(right_depth).saturating_add(1);
+                    if depth > height {
+                        return Err(format!(
+                            "ADProofs subtree depth {depth} exceeds starting tree height {height}"
+                        ));
+                    }
+                    stack.push((
+                        Box::new(Node::Internal {
+                            balance,
+                            left,
+                            right,
+                            label: None,
+                        }),
+                        depth,
+                    ));
                     // Do NOT clear `prev_leaf_next_key` on internal nodes: Scorex post-order
                     // packaging omits a leaf's key whenever it is the immediate in-order
                     // successor of the previously parsed leaf across intervening internal nodes
@@ -292,7 +308,7 @@ impl<'a> SafeBatchAvlVerifier<'a> {
                 stack.len()
             ));
         }
-        let mut root = stack
+        let (mut root, _root_depth) = stack
             .pop()
             .ok_or_else(|| "ADProofs missing root node".to_string())?;
         let computed_start = root.label();
@@ -322,6 +338,7 @@ impl<'a> SafeBatchAvlVerifier<'a> {
             return Err("AVL operation key must lie strictly between -inf and +inf".into());
         }
         self.replay_index = self.directions_index;
+        self.last_right_step = 0;
         let root = match self.root.take() {
             Some(r) => r,
             None => return Err("AVL verifier tree is empty/poisoned".into()),

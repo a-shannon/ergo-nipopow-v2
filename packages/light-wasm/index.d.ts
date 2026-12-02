@@ -40,7 +40,6 @@ export interface ErgoBoxJson {
 export interface ExtractedBlockStateChanges {
   ad_proofs_hex: string;
   lookup_box_ids: string[];
-  intra_block_output_ids: string[];
   spent_box_ids: string[];
   created_boxes: Array<{ box_id: string; raw_bytes_hex: string }>;
   node_reported_tx_count: number;

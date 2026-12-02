@@ -105,8 +105,6 @@ struct WasmLiveFixture {
     ad_proofs_hex: String,
     #[serde(default)]
     lookup_box_ids: Vec<String>,
-    #[serde(default)]
-    intra_block_output_ids: Vec<String>,
     spent_box_ids: Vec<String>,
     created_boxes: Vec<WasmCreatedBox>,
     merkle_tx_proof: WasmMerkleProof,
@@ -184,8 +182,6 @@ struct WasmCheckpointBlockInput {
     ad_proofs_hex: String,
     #[serde(default)]
     lookup_box_ids: Vec<String>,
-    #[serde(default)]
-    intra_block_output_ids: Vec<String>,
     spent_box_ids: Vec<String>,
     created_boxes: Vec<WasmCreatedBox>,
     merkle_tx_proof: Option<WasmMerkleProof>,
@@ -587,13 +583,6 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
             Err(e) => return set_err(e),
         }
     }
-    let mut intra_outputs = Vec::with_capacity(fix.intra_block_output_ids.len());
-    for s in &fix.intra_block_output_ids {
-        match hex32(s) {
-            Ok(id) => intra_outputs.push(id),
-            Err(e) => return set_err(e),
-        }
-    }
     let mut spent = Vec::with_capacity(fix.spent_box_ids.len());
     for s in &fix.spent_box_ids {
         match hex32(s) {
@@ -619,7 +608,6 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
         curr_hdr,
         &ad_bytes,
         &lookups,
-        &intra_outputs,
         &spent,
         &created,
     ) {
@@ -731,13 +719,6 @@ pub unsafe extern "C" fn wasm_verify_checkpoint_block_state(
             Err(e) => return set_err(e),
         }
     }
-    let mut intra_outputs = Vec::with_capacity(inp.intra_block_output_ids.len());
-    for s in &inp.intra_block_output_ids {
-        match hex32(s) {
-            Ok(id) => intra_outputs.push(id),
-            Err(e) => return set_err(e),
-        }
-    }
     let mut spent = Vec::with_capacity(inp.spent_box_ids.len());
     for s in &inp.spent_box_ids {
         match hex32(s) {
@@ -785,7 +766,6 @@ pub unsafe extern "C" fn wasm_verify_checkpoint_block_state(
         chain_bytes,
         &ad_bytes,
         &lookups,
-        &intra_outputs,
         &spent,
         &created,
         tx_proof.as_ref(),

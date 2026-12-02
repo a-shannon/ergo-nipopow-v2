@@ -141,8 +141,8 @@
       PROD128_MIN_CONFIRMATIONS,
     } from "./nipopow-v2.js";
 
-    const LS_KEY = "ergo_nipopow_v2_checkpoint_v044";
-    const LS_BASE_KEY = "ergo_nipopow_v2_base_checkpoint_v044";
+    const LS_KEY = "ergo_nipopow_v2_checkpoint_v045";
+    const LS_BASE_KEY = "ergo_nipopow_v2_base_checkpoint_v045";
     const worker = new Worker("./worker.js", { type: "module" });
     let nextId = 1;
     let stateGen = 0;
@@ -203,6 +203,18 @@
       pending.delete(id);
       if (ok) entry.resolve(result);
       else entry.reject(new Error(error));
+    };
+
+    worker.onerror = (ev) => {
+      const err = new Error(ev?.message || "Unexpected Web Worker error");
+      for (const entry of pending.values()) {
+        entry.reject(err);
+      }
+      pending.clear();
+      wasmReady = false;
+      busy = false;
+      syncButtons();
+      log(`WORKER_ERROR: ${err.message}`);
     };
 
     function callWorker(type, payload) {

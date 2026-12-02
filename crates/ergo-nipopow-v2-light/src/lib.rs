@@ -433,7 +433,9 @@ impl LightSyncState {
         headers: &[Vec<u8>],
         now_ms: Option<i64>,
     ) -> Result<(LightCheckpoint, Vec<LightCheckpoint>), LightError> {
-        let split = headers.len().saturating_sub(MAX_ROLLBACK_DEPTH);
+        // Keep up to `MAX_ROLLBACK_DEPTH + 1` checkpoints (active tip + `MAX_ROLLBACK_DEPTH`
+        // prior ancestors) so a full 128-block rollback always retains `tip - 128`.
+        let split = headers.len().saturating_sub(MAX_ROLLBACK_DEPTH + 1);
         let mut cur = if split > 0 {
             let (mid, appended) = extend_checkpoint(base, &headers[..split])
                 .map_err(|e| LightError::Tail(format!("{e:?}")))?;
@@ -480,6 +482,7 @@ impl LightSyncState {
         let (first_hdr, _) = Header::decode_native(&headers[0], None)
             .map_err(|e| LightError::Tail(format!("first candidate header invalid: {e:?}")))?;
         let prev_tip_height = self.active.tip_height;
+        let ring_cap = MAX_ROLLBACK_DEPTH + 1;
 
         // Case 1: direct continuation on active tip
         if first_hdr.parent_id == self.active.tip_id
@@ -487,8 +490,8 @@ impl LightSyncState {
         {
             let (next, tail_ring) = Self::extend_preserving_ring(&self.active, &headers, now_ms)?;
             self.recent_checkpoints.extend(tail_ring);
-            if self.recent_checkpoints.len() > MAX_ROLLBACK_DEPTH {
-                let drop_n = self.recent_checkpoints.len() - MAX_ROLLBACK_DEPTH;
+            if self.recent_checkpoints.len() > ring_cap {
+                let drop_n = self.recent_checkpoints.len() - ring_cap;
                 self.recent_checkpoints.drain(0..drop_n);
             }
             self.active = next;
@@ -525,6 +528,14 @@ impl LightSyncState {
                 )));
             }
         };
+        if anc.bootstrap.profile != ProfileId::V2Production128 {
+            return Err(LightError::UnsupportedProfile(anc.bootstrap.profile));
+        }
+        if !anc.bootstrap.sampled_eligible {
+            return Err(LightError::Tail(
+                "rollback ancestor bootstrap is not sampled_eligible".into(),
+            ));
+        }
 
         let (fork_tip, fork_ring) = Self::extend_preserving_ring(&anc, &headers, now_ms)?;
         let heavier = fork_tip.total_work > self.active.total_work
@@ -551,8 +562,8 @@ impl LightSyncState {
             self.recent_checkpoints.push(anc);
         }
         self.recent_checkpoints.extend(fork_ring);
-        if self.recent_checkpoints.len() > MAX_ROLLBACK_DEPTH {
-            let drop_n = self.recent_checkpoints.len() - MAX_ROLLBACK_DEPTH;
+        if self.recent_checkpoints.len() > ring_cap {
+            let drop_n = self.recent_checkpoints.len() - ring_cap;
             self.recent_checkpoints.drain(0..drop_n);
         }
         self.active = fork_tip;
@@ -652,10 +663,8 @@ pub fn verify_block_ad_proofs(
 }
 
 /// Consensus-exact Ergo AVL+ `ADProofs` verifier matching `ErgoState.stateChanges` /
-/// `StateChanges.operations` (`toLookup ++ toRemove ++ toAppend`), assuming all supplied
-/// `lookup_box_ids` reference pre-block UTXOs (`Some(_)` required). For blocks containing
-/// intra-block `dataInputs` referencing outputs created earlier in the same block, call
-/// `verify_block_ad_proofs_consensus`.
+/// `StateChanges.operations` (`toLookup ++ toRemove ++ toAppend`), forwarding to
+/// `verify_block_ad_proofs_consensus` and returning the verified post-block `state_root`.
 pub fn verify_block_ad_proofs_with_lookups(
     prev_header: &CertifiedHeaderSummary,
     curr_header: &CertifiedHeaderSummary,
@@ -669,27 +678,27 @@ pub fn verify_block_ad_proofs_with_lookups(
         curr_header,
         ad_proofs_bytes,
         lookup_box_ids,
-        &[],
         spent_box_ids,
         created_boxes,
     )?
     .next_state_root)
 }
 
-/// Full consensus-exact Ergo AVL+ `ADProofs` verifier matching `ErgoState.scala`,
+/// Authenticated Ergo AVL+ `ADProofs` verifier matching `ErgoState.scala`,
 /// `StateChanges.scala`, and `DigestState.scala`:
-/// - Uses the panic-free, zero-`unwrap` `SafeBatchAvlVerifier` (immune to OOB/malformed proof DoS
-///   on both native Rust and `wasm32`).
+/// - Uses the panic-free, depth-bounded, zero-`unwrap` `SafeBatchAvlVerifier` (immune to OOB,
+///   malformed proof, and stack-overflow DoS on both native Rust and `wasm32`).
 /// - Requires `Some(_)` (proof of pre-block existence) on every external `dataInput` lookup.
 /// - Permits `None` (proof of pre-block non-existence) **only** when the `dataInput` box ID is in
-///   `intra_block_output_ids` (an output created by a transaction in the same block before
-///   intra-block spend cancellation, matching Ergo `UtxoStateSpecification.scala:323-330`).
+///   `created_boxes`, which is cryptographically authenticated via `blake2b256(raw) == box_id`,
+///   `AvlOp::Insert`, and `curr_header.state_root`. Unauthenticated caller-supplied lists are
+///   never trusted; ephemeral same-block outputs (created, read as `dataInput`, and spent all in
+///   the same block) require full `BlockTransactions` authentication against `transactions_root`.
 pub fn verify_block_ad_proofs_consensus(
     prev_header: &CertifiedHeaderSummary,
     curr_header: &CertifiedHeaderSummary,
     ad_proofs_bytes: &[u8],
     lookup_box_ids: &[[u8; 32]],
-    intra_block_output_ids: &[[u8; 32]],
     spent_box_ids: &[[u8; 32]],
     created_boxes: &[([u8; 32], Vec<u8>)],
 ) -> Result<VerifiedAdProofs, LightError> {
@@ -715,6 +724,7 @@ pub fn verify_block_ad_proofs_consensus(
             hex::encode(curr_header.ad_proofs_root)
         )));
     }
+    let mut created_box_ids: HashSet<[u8; 32]> = HashSet::with_capacity(created_boxes.len());
     for (box_id, raw_bytes) in created_boxes {
         let computed = blake2b256(raw_bytes);
         if &computed != box_id {
@@ -724,15 +734,7 @@ pub fn verify_block_ad_proofs_consensus(
                 hex::encode(box_id)
             )));
         }
-    }
-
-    let mut intra_block_set: HashSet<[u8; 32]> =
-        HashSet::with_capacity(intra_block_output_ids.len() + created_boxes.len());
-    for id in intra_block_output_ids {
-        intra_block_set.insert(*id);
-    }
-    for (id, _) in created_boxes {
-        intra_block_set.insert(*id);
+        created_box_ids.insert(*box_id);
     }
 
     let total_ops = lookup_box_ids
@@ -757,11 +759,11 @@ pub fn verify_block_ad_proofs_consensus(
             .map_err(|e| LightError::AvlProof(format!("AVL Lookup failed: {e}")))?;
         if found.is_some() {
             existing_lookup_count += 1;
-        } else if intra_block_set.contains(data_input) {
+        } else if created_box_ids.contains(data_input) {
             intra_block_lookup_count += 1;
         } else {
             return Err(LightError::AvlProof(format!(
-                "AVL Lookup returned None (proof of non-existence) for external dataInput {}",
+                "AVL Lookup returned None (proof of non-existence) for dataInput {} which is not in authenticated created_boxes (ephemeral created+read+spent intra-block dataInputs require full transactions_root verification)",
                 hex::encode(data_input)
             )));
         }
@@ -829,7 +831,7 @@ pub struct VerifiedCheckpointBlockState {
 }
 
 /// Backward-compatible entrypoint forwarding to `verify_checkpoint_block_state_full` with
-/// no intra-block `dataInputs` and `require_exact_tail_maturity = false`.
+/// `require_exact_tail_maturity = false`.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_checkpoint_block_state(
     checkpoint: &LightCheckpoint,
@@ -847,7 +849,6 @@ pub fn verify_checkpoint_block_state(
         header_chain_desc_u32le,
         ad_proofs_bytes,
         lookup_box_ids,
-        &[],
         spent_box_ids,
         created_boxes,
         tx_proof,
@@ -869,7 +870,7 @@ pub fn verify_checkpoint_block_state(
 /// - `confirmations = checkpoint.tip_height - H >= min_confirmations`,
 /// - full exact-tail maturity guard (`mature_exact_tail`) computed and optionally enforced when
 ///   `require_exact_tail_maturity == true`,
-/// - consensus-exact intra-block `dataInputs` handling via `verify_block_ad_proofs_consensus`,
+/// - authenticated `dataInputs` handling via `verify_block_ad_proofs_consensus`,
 /// - strict `expected_tx_id == tx_proof.leaf_data` binding when `expected_tx_id` is supplied.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_checkpoint_block_state_full(
@@ -877,7 +878,6 @@ pub fn verify_checkpoint_block_state_full(
     header_chain_desc_u32le: &[u8],
     ad_proofs_bytes: &[u8],
     lookup_box_ids: &[[u8; 32]],
-    intra_block_output_ids: &[[u8; 32]],
     spent_box_ids: &[[u8; 32]],
     created_boxes: &[([u8; 32], Vec<u8>)],
     tx_proof: Option<&ErgoTxMerkleProof>,
@@ -1012,10 +1012,17 @@ pub fn verify_checkpoint_block_state_full(
         && checkpoint.total_work >= old_origin_required;
 
     if require_exact_tail_maturity && !mature_exact_tail {
-        return Err(LightError::Tail(format!(
-            "block {} does not satisfy 128-bit exact-tail maturity guard (confirmations={}, post_k0_work={} < required={})",
-            curr_hdr.height, confirmations, post_k0_work, required_exact_tail_work
-        )));
+        if confirmations < PROD128_MIN_CONFIRMATIONS || post_k0_work < required_exact_tail_work {
+            return Err(LightError::Tail(format!(
+                "block {} does not satisfy 128-bit exact-tail maturity guard (confirmations={}, post_k0_work={} < required={})",
+                curr_hdr.height, confirmations, post_k0_work, required_exact_tail_work
+            )));
+        } else {
+            return Err(LightError::Tail(format!(
+                "block {} does not satisfy 128-bit exact-tail old-origin work guard (checkpoint total_work={} < required_old_origin={})",
+                curr_hdr.height, checkpoint.total_work, old_origin_required
+            )));
+        }
     }
 
     let ad_res = verify_block_ad_proofs_consensus(
@@ -1023,7 +1030,6 @@ pub fn verify_checkpoint_block_state_full(
         curr_hdr,
         ad_proofs_bytes,
         lookup_box_ids,
-        intra_block_output_ids,
         spent_box_ids,
         created_boxes,
     )?;
@@ -1728,7 +1734,7 @@ mod tests {
             })
             .collect();
 
-        // 1. DoS test (H2): feed 100 bogus lookup_box_ids on a GENUINE mainnet ADProofs whose digest matches!
+        // 1. DoS test: feed 100 bogus lookup_box_ids on a GENUINE mainnet ADProofs whose digest matches!
         // Must return Err (directions exhausted) cleanly WITHOUT panicking!
         let bogus_lookups = vec![spent[0]; 100];
         let err = verify_block_ad_proofs_consensus(
@@ -1736,23 +1742,41 @@ mod tests {
             curr_hdr,
             &ad_bytes,
             &bogus_lookups,
-            &[],
             &spent,
             &created,
         )
         .unwrap_err();
         assert!(matches!(err, LightError::AvlProof(_)));
 
-        // 2. Direct parser fuzzing: truncated proof, bad balance byte, stack underflow -> all Err, zero panic
+        // 2. Direct parser fuzzing: truncated proof, bad balance byte, stack underflow, and
+        // degenerate 8,000-level linear proof (stack-overflow DoS) -> all Err, zero panic/crash!
         assert!(SafeBatchAvlVerifier::new(&prev_hdr.state_root, &[], 1, 0).is_err());
         assert!(SafeBatchAvlVerifier::new(&prev_hdr.state_root, &[0x05, 0x04], 1, 0).is_err());
         assert!(SafeBatchAvlVerifier::new(&prev_hdr.state_root, &[0x00, 0x04], 1, 0).is_err());
         assert!(SafeBatchAvlVerifier::new(&prev_hdr.state_root, &ad_bytes[..10], 1, 0).is_err());
+        {
+            let mut linear_proof = Vec::with_capacity(33 + 8_000 * 34 + 1);
+            linear_proof.push(3u8); // LABEL_IN_PACKAGED_PROOF
+            linear_proof.extend_from_slice(&[0x11u8; 32]);
+            for _ in 0..8_000 {
+                linear_proof.push(3u8);
+                linear_proof.extend_from_slice(&[0x22u8; 32]);
+                linear_proof.push(0x00u8); // internal balance 0
+            }
+            linear_proof.push(4u8); // END_OF_TREE
+            let depth_err = SafeBatchAvlVerifier::new(&prev_hdr.state_root, &linear_proof, 1_000, 1_000)
+                .err()
+                .expect("degenerate linear proof exceeding tree height must be rejected");
+            assert!(
+                depth_err.contains("depth"),
+                "expected depth bound error, got: {depth_err}"
+            );
+        }
 
-        // 3. Synthetic 1-leaf tree proving intra-block dataInput consensus rule (H1):
+        // 3. Synthetic 1-leaf tree proving authenticated intra-block dataInput rule:
         // Build minimal 1-leaf tree [-inf -> +inf] with height 0 and test Lookup(missing_key):
-        // - External missing dataInput -> Err
-        // - Intra-block output missing from pre-block tree -> Ok (intra_block_lookup_count == 1)
+        // - Unauthenticated forged/missing dataInput (not in pre-block tree and not in created_boxes) -> Err
+        // - Authenticated surviving intra-block output (present in created_boxes & committed in post-block state_root) -> Ok
         let mut leaf_pre = Vec::new();
         leaf_pre.push(0u8);
         leaf_pre.extend_from_slice(&[0u8; 32]); // key = -inf
@@ -1775,33 +1799,55 @@ mod tests {
         synth_curr.ad_proofs_root = blake2b256(&proof);
         synth_curr.state_root = start_root;
 
-        let intra_id = [0x42u8; 32];
-        // Without intra_block_output_ids -> MUST reject external missing dataInput
+        // Forged/unauthenticated missing dataInput (not in created_boxes) -> MUST reject fail-closed
+        let forged_id = [0x42u8; 32];
         assert!(verify_block_ad_proofs_consensus(
             &synth_prev,
             &synth_curr,
             &proof,
-            &[intra_id],
-            &[],
+            &[forged_id],
             &[],
             &[],
         )
         .is_err());
-        // With intra_id declared as intra-block output -> MUST accept (matching Ergo DigestState.scala)
+
+        // Genuine surviving intra-block output committed in created_boxes & post-block state_root -> MUST accept
+        let intra_raw = b"authenticated-intra-block-utxo".to_vec();
+        let intra_id = blake2b256(&intra_raw);
+        let mut left_pre = Vec::new();
+        left_pre.push(0u8);
+        left_pre.extend_from_slice(&[0u8; 32]);
+        left_pre.extend_from_slice(&intra_id);
+        let left_h = blake2b256(&left_pre);
+        let mut right_pre = Vec::new();
+        right_pre.push(0u8);
+        right_pre.extend_from_slice(&intra_id);
+        right_pre.extend_from_slice(&intra_raw);
+        right_pre.extend_from_slice(&[0xffu8; 32]);
+        let right_h = blake2b256(&right_pre);
+        let mut int_pre = [0u8; 66];
+        int_pre[0] = 1u8;
+        int_pre[1] = 0u8;
+        int_pre[2..34].copy_from_slice(&left_h);
+        int_pre[34..66].copy_from_slice(&right_h);
+        let mut post_root = [0u8; 33];
+        post_root[0..32].copy_from_slice(&blake2b256(&int_pre));
+        post_root[32] = 1;
+        synth_curr.state_root = post_root;
+
         let ok = verify_block_ad_proofs_consensus(
             &synth_prev,
             &synth_curr,
             &proof,
             &[intra_id],
-            &[intra_id],
             &[],
-            &[],
+            &[(intra_id, intra_raw)],
         )
-        .expect("intra-block dataInput returning None must succeed");
+        .expect("authenticated surviving intra-block dataInput must succeed");
         assert_eq!(ok.existing_lookup_count, 0);
         assert_eq!(ok.intra_block_lookup_count, 1);
 
-        // 4. Exact-tail maturity guard (H4) & LightSyncState rollback ring (H5)
+        // 4. Exact-tail maturity guard & LightSyncState 128-block rollback ring
         let raw_hdrs = decode_u32le_headers(ext_bytes).unwrap();
         let h_1827976 = &raw_hdrs[raw_hdrs.len() - 1];
         let h_1827975 = &raw_hdrs[raw_hdrs.len() - 2];
@@ -1815,7 +1861,6 @@ mod tests {
             &ckpt_1827976,
             &chain_desc,
             &ad_bytes,
-            &[],
             &[],
             &spent,
             &created,
@@ -1834,7 +1879,6 @@ mod tests {
             &chain_desc,
             &ad_bytes,
             &[],
-            &[],
             &spent,
             &created,
             None,
@@ -1843,14 +1887,13 @@ mod tests {
             true,
         )
         .is_err());
-        // L3: mismatched tip_state_root or sampled_eligible=false MUST fail closed!
+        // Mismatched tip_state_root MUST fail closed!
         let mut bad_root_ckpt = ckpt_1827976.clone();
         bad_root_ckpt.tip_state_root[0] ^= 0x01;
         assert!(verify_checkpoint_block_state_full(
             &bad_root_ckpt,
             &chain_desc,
             &ad_bytes,
-            &[],
             &[],
             &spent,
             &created,
@@ -1861,12 +1904,17 @@ mod tests {
         )
         .is_err());
 
-        // H5: LightSyncState tracks bounded rollback ring and rejects lighter/equal re-submissions cleanly
+        // LightSyncState retains full 128-block rollback depth (`MAX_ROLLBACK_DEPTH + 1` entries,
+        // oldest ancestor == tip - 128) and rejects tampered ancestor profile fail-closed.
         let mut sync = LightSyncState::from_checkpoint(ckpt_1827840).unwrap();
         let step1 = sync.advance_or_reorg(ext_bytes, None).unwrap();
         assert_eq!(step1.tip_height, 1_827_976);
         assert!(!step1.reorg_adopted);
-        assert_eq!(sync.recent_checkpoints.len(), MAX_ROLLBACK_DEPTH);
+        assert_eq!(sync.recent_checkpoints.len(), MAX_ROLLBACK_DEPTH + 1);
+        assert_eq!(
+            sync.recent_checkpoints[0].tip_height,
+            1_827_976 - MAX_ROLLBACK_DEPTH as u32
+        );
         // Submitting a shorter prefix from an ancestor in the ring must NOT roll back active tip
         let mut short_fork = Vec::new();
         for raw in &raw_hdrs[120..125] {
@@ -1876,5 +1924,14 @@ mod tests {
         let step2 = sync.advance_or_reorg(&short_fork, None).unwrap();
         assert!(!step2.reorg_adopted);
         assert_eq!(sync.active.tip_height, 1_827_976);
+        // Tampered profile on a deserialized ancestor in `recent_checkpoints` MUST be rejected
+        let mut bad_sync = sync.clone();
+        let target_idx = bad_sync
+            .recent_checkpoints
+            .iter()
+            .position(|c| c.tip_height == 1_827_840 + 120)
+            .unwrap();
+        bad_sync.recent_checkpoints[target_idx].bootstrap.profile = ProfileId::V2Production;
+        assert!(bad_sync.advance_or_reorg(&short_fork, None).is_err());
     }
 }

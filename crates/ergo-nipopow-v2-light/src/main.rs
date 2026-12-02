@@ -145,8 +145,6 @@ struct LiveStateProofFixture {
     ad_proofs_hex: String,
     #[serde(default)]
     lookup_box_ids: Vec<String>,
-    #[serde(default)]
-    intra_block_output_ids: Vec<String>,
     spent_box_ids: Vec<String>,
     created_boxes: Vec<RawCreatedBox>,
     merkle_tx_proof: RawMerkleProof,
@@ -159,8 +157,6 @@ struct CheckpointBlockProofFile {
     ad_proofs_hex: String,
     #[serde(default)]
     lookup_box_ids: Vec<String>,
-    #[serde(default)]
-    intra_block_output_ids: Vec<String>,
     spent_box_ids: Vec<String>,
     created_boxes: Vec<RawCreatedBox>,
     #[serde(default)]
@@ -188,8 +184,6 @@ struct StateProofFixture {
     ad_proofs_hex: String,
     #[serde(default)]
     lookup_box_ids: Vec<String>,
-    #[serde(default)]
-    intra_block_output_ids: Vec<String>,
     spent_box_ids: Vec<String>,
     created_boxes: Vec<RawCreatedBox>,
     merkle_tx_proof_1823985: RawMerkleProof,
@@ -353,11 +347,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .iter()
                 .map(|s| hex32(s))
                 .collect::<Result<Vec<_>, _>>()?;
-            let intra_outputs: Vec<[u8; 32]> = fix
-                .intra_block_output_ids
-                .iter()
-                .map(|s| hex32(s))
-                .collect::<Result<Vec<_>, _>>()?;
             let spent: Vec<[u8; 32]> = fix
                 .spent_box_ids
                 .iter()
@@ -375,7 +364,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 curr_hdr,
                 &ad_bytes,
                 &lookups,
-                &intra_outputs,
                 &spent,
                 &created,
             )?;
@@ -401,7 +389,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     curr_hdr,
                     &bad_ad,
                     &lookups,
-                    &intra_outputs,
                     &spent,
                     &created,
                 )
@@ -419,7 +406,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         curr_hdr,
                         &ad_bytes,
                         &lookups,
-                        &intra_outputs,
                         &spent,
                         &bad_created,
                     )
@@ -490,11 +476,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .iter()
                 .map(|s| hex32(s))
                 .collect::<Result<Vec<_>, _>>()?;
-            let intra_outputs: Vec<[u8; 32]> = fix
-                .intra_block_output_ids
-                .iter()
-                .map(|s| hex32(s))
-                .collect::<Result<Vec<_>, _>>()?;
             let spent: Vec<[u8; 32]> = fix
                 .spent_box_ids
                 .iter()
@@ -512,7 +493,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 curr_hdr,
                 &ad_bytes,
                 &lookups,
-                &intra_outputs,
                 &spent,
                 &created,
             )?;
@@ -543,7 +523,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     curr_hdr,
                     &bad_ad,
                     &lookups,
-                    &intra_outputs,
                     &spent,
                     &created,
                 )
@@ -562,7 +541,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         curr_hdr,
                         &ad_bytes,
                         &lookups,
-                        &intra_outputs,
                         &spent,
                         &bad_created,
                     )
@@ -623,11 +601,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .iter()
                 .map(|s| hex32(s))
                 .collect::<Result<Vec<_>, _>>()?;
-            let intra_outputs: Vec<[u8; 32]> = bp
-                .intra_block_output_ids
-                .iter()
-                .map(|s| hex32(s))
-                .collect::<Result<Vec<_>, _>>()?;
             let spent: Vec<[u8; 32]> = bp
                 .spent_box_ids
                 .iter()
@@ -660,7 +633,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &chain_raw,
                 &ad_bytes,
                 &lookups,
-                &intra_outputs,
                 &spent,
                 &created,
                 tx_proof.as_ref(),

@@ -244,7 +244,6 @@ export function extractBlockStateChanges(blockJson) {
   }
   const toRemove = new Map();
   const toInsert = new Map();
-  const intraBlockOutputIds = new Set();
   const lookupBoxIds = [];
   const txIds = [];
   for (let ti = 0; ti < txs.length; ti++) {
@@ -280,7 +279,6 @@ export function extractBlockStateChanges(blockJson) {
       if (id.length !== 64 || !/^[0-9a-f]{64}$/.test(id)) {
         throw new Error(`Invalid output boxId: ${out.boxId}`);
       }
-      intraBlockOutputIds.add(id);
       toInsert.set(id, { box_id: id, raw_bytes_hex: bytesToHex(encodeErgoBoxJson(out)) });
     }
   }
@@ -291,7 +289,6 @@ export function extractBlockStateChanges(blockJson) {
   return {
     ad_proofs_hex: blockJson?.adProofs?.proofBytes || "",
     lookup_box_ids: lookupBoxIds,
-    intra_block_output_ids: Array.from(intraBlockOutputIds).sort(),
     spent_box_ids: spentBoxIds,
     created_boxes: createdBoxes,
     node_reported_tx_count: txs.length,
@@ -484,17 +481,46 @@ export async function syncCheckpointChunked(client, nodeUrl, checkpointJson, opt
   if (!Number.isInteger(startTip) || startTip < 1) {
     throw new Error("Invalid checkpoint_json: missing tip_height");
   }
-  const chunkSize = Math.min(
-    Math.max(1, Number(options.chunkSize || MAX_SYNC_CHUNK_HEADERS)),
-    MAX_SYNC_CHUNK_HEADERS
-  );
-  const maxTotalHeaders = Math.min(
-    Math.max(1, Number(options.maxTotalHeaders || MAX_TOTAL_SYNC_HEADERS)),
-    MAX_TOTAL_SYNC_HEADERS
-  );
-  const requestedCount = Number(options.count || 0);
+  if (options.syncStateJson) {
+    const syncObj = JSON.parse(options.syncStateJson);
+    const syncTip = Number(syncObj?.active?.tip_height);
+    if (!Number.isInteger(syncTip) || syncTip !== startTip) {
+      throw new Error(
+        `Mismatched syncStateJson active.tip_height (${syncTip}) vs checkpointJson tip_height (${startTip})`
+      );
+    }
+  }
+  let chunkSize = MAX_SYNC_CHUNK_HEADERS;
+  if (options.chunkSize !== undefined) {
+    if (!Number.isInteger(options.chunkSize) || options.chunkSize < 1 || options.chunkSize > MAX_SYNC_CHUNK_HEADERS) {
+      throw new Error(
+        `Invalid chunkSize (${options.chunkSize}): expected integer in 1..=${MAX_SYNC_CHUNK_HEADERS}`
+      );
+    }
+    chunkSize = options.chunkSize;
+  }
+  let maxTotalHeaders = MAX_TOTAL_SYNC_HEADERS;
+  if (options.maxTotalHeaders !== undefined) {
+    if (
+      !Number.isInteger(options.maxTotalHeaders) ||
+      options.maxTotalHeaders < 1 ||
+      options.maxTotalHeaders > MAX_TOTAL_SYNC_HEADERS
+    ) {
+      throw new Error(
+        `Invalid maxTotalHeaders (${options.maxTotalHeaders}): expected integer in 1..=${MAX_TOTAL_SYNC_HEADERS}`
+      );
+    }
+    maxTotalHeaders = options.maxTotalHeaders;
+  }
+  let requestedCount = 0;
+  if (options.count !== undefined) {
+    if (!Number.isInteger(options.count) || options.count < 0) {
+      throw new Error(`Invalid count (${options.count}): expected non-negative integer (0 = full catch-up)`);
+    }
+    requestedCount = options.count;
+  }
   const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
-  const nowMs = options.nowMs !== undefined ? options.nowMs : Date.now();
+  const fixedNowMs = options.nowMs !== undefined ? options.nowMs : undefined;
 
   const infoRaw = await fetchBoundedBytes(`${base}/info`, 1024 * 1024);
   const info = parseJsonLosslessInts(textDec.decode(infoRaw));
@@ -512,7 +538,7 @@ export async function syncCheckpointChunked(client, nodeUrl, checkpointJson, opt
       : String(ckptObj.tip_id || "").toLowerCase();
     if (nodeId && ckptId && nodeId !== ckptId) {
       throw new Error(
-        `Same-height fork detected at ${startTip}: node id ${nodeId.slice(0, 12)}.. != checkpoint id ${ckptId.slice(0, 12)}.. (re-run cold verify or pass syncStateJson to reorg)`
+        `Same-height fork detected at ${startTip}: node id ${nodeId.slice(0, 12)}.. != checkpoint id ${ckptId.slice(0, 12)}.. (syncCheckpointChunked only walks forward; re-run cold verify or submit the competing branch directly to client.advanceOrReorg)`
       );
     }
     throw new Error(`Already synced to node tip height ${startTip}`);
@@ -522,7 +548,7 @@ export async function syncCheckpointChunked(client, nodeUrl, checkpointJson, opt
   const totalSpan = desiredTarget - startTip;
   if (totalSpan > maxTotalHeaders) {
     throw new Error(
-      `Requested catch-up span (${totalSpan} headers, ${startTip} -> ${desiredTarget}) exceeds bounded safety cap ${maxTotalHeaders}; specify a smaller count or raise maxTotalHeaders explicitly`
+      `Requested catch-up span (${totalSpan} headers, ${startTip} -> ${desiredTarget}) exceeds bounded safety cap ${maxTotalHeaders}; specify a smaller count or fetch a newer certified checkpoint`
     );
   }
 
@@ -552,9 +578,15 @@ export async function syncCheckpointChunked(client, nodeUrl, checkpointJson, opt
       },
       chunkSize
     );
+    const chunkNowMs = fixedNowMs !== undefined ? fixedNowMs : Date.now();
     const step = curSyncStateJson
-      ? client.advanceOrReorg(curSyncStateJson, u32le, nowMs)
-      : client.extendTail(curCheckpointJson, u32le, nowMs);
+      ? client.advanceOrReorg(curSyncStateJson, u32le, chunkNowMs)
+      : client.extendTail(curCheckpointJson, u32le, chunkNowMs);
+    if (!Number.isInteger(step.tip_height) || step.tip_height <= curHeight) {
+      throw new Error(
+        `Sync chunk did not advance checkpoint height (stuck at ${curHeight}, returned ${step.tip_height})`
+      );
+    }
     curCheckpointJson = step.checkpoint_json;
     if (step.sync_state_json) curSyncStateJson = step.sync_state_json;
     curHeight = step.tip_height;
@@ -583,12 +615,12 @@ export async function syncCheckpointChunked(client, nodeUrl, checkpointJson, opt
 /**
  * Fetch a live block's descending header chain `[tip, ..., target, target - 1]` (up to
  * `MAX_HEADER_CHAIN_LEN = 8,192` headers), real `ADProofs`, full `StateChanges` (including
- * `dataInputs`, intra-block output tracking, and intra-block spend cancellation), and Scorex
+ * `dataInputs` and intra-block spend cancellation), and Scorex
  * transaction Merkle inclusion proof from an untrusted Ergo node.
  *
  * Fetches `/blocks/${blockId}` using the EXACT `blockId` taken from the descending header chain
  * (never `/blocks/at/{H}`) so a concurrent reorg cannot mix branches, and passes `expected_tx_id`,
- * `min_confirmations`, `intra_block_output_ids`, and `require_exact_tail_maturity` directly into
+ * `min_confirmations`, and `require_exact_tail_maturity` directly into
  * WASM for strict fail-closed binding.
  */
 export async function fetchLiveBlockProofBundle(
@@ -687,7 +719,6 @@ export async function fetchLiveBlockProofBundle(
   const blockProofJson = JSON.stringify({
     ad_proofs_hex: changes.ad_proofs_hex,
     lookup_box_ids: changes.lookup_box_ids,
-    intra_block_output_ids: changes.intra_block_output_ids,
     spent_box_ids: changes.spent_box_ids,
     created_boxes: changes.created_boxes,
     merkle_tx_proof: merkleTxProof,
@@ -781,10 +812,12 @@ export class NiPoPoWV2Wasm {
 
   _normalizeNowMs(nowMs) {
     if (nowMs === null || nowMs === 0) return 0n;
-    if (typeof nowMs !== "number" || !Number.isFinite(nowMs) || nowMs < 0) {
-      throw new Error(`Invalid nowMs (${nowMs}): expected positive epoch ms, or explicit 0/null for offline replay`);
+    if (typeof nowMs !== "number" || !Number.isSafeInteger(nowMs) || nowMs < 1) {
+      throw new Error(
+        `Invalid nowMs (${nowMs}): expected positive safe integer epoch ms (>= 1), or explicit 0/null for offline replay`
+      );
     }
-    return BigInt(Math.trunc(nowMs));
+    return BigInt(nowMs);
   }
 
   verifyCert(certBytes, tailBytes, queryHeight = 1823986, vkCsv = "", options = {}) {
