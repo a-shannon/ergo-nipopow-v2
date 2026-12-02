@@ -11,31 +11,32 @@ jobs:
     name: Core Tests, WASM32 Light Verifier, Mainnet AVL+ & Tail Extension
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
+          toolchain: "1.100.1"
           targets: wasm32-unknown-unknown
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Run exact rational 128-bit parameter certification
         run: python3 scripts/certify_profiles.py
 
-      - name: Run workspace unit tests, adversarial negatives, mainnet AVL+ ADProofs & live extend-tail
-        run: cargo test --release
+      - name: Run workspace unit tests, adversarial negatives, panic-free AVL+ ADProofs & rollback ring
+        run: cargo test --locked --release
 
-      - name: Build executable wasm32-unknown-unknown cdylib (zero prover SDK, zero JS imports)
+      - name: Build executable wasm32-unknown-unknown cdylib (locked, zero prover SDK, zero JS imports)
         run: |
-          cargo build -p ergo-nipopow-v2-light --no-default-features --target wasm32-unknown-unknown --release
+          cargo build --locked -p ergo-nipopow-v2-light --no-default-features --target wasm32-unknown-unknown --release
           ls -lh target/wasm32-unknown-unknown/release/ergo_nipopow_v2_light.wasm
           gzip -9 -c target/wasm32-unknown-unknown/release/ergo_nipopow_v2_light.wasm > /tmp/ergo_nipopow_v2_light.wasm.gz
           ls -lh /tmp/ergo_nipopow_v2_light.wasm.gz
           echo "WASM32_CDYLIB_BUILD_OK"
 
-      - name: Build native ergo-nipopow-v2-light CLI & verify zero CUDA dependencies
+      - name: Build native ergo-nipopow-v2-light CLI (locked) & verify zero CUDA dependencies
         run: |
-          cargo build -p ergo-nipopow-v2-light --release
+          cargo build --locked -p ergo-nipopow-v2-light --release
           if ldd target/release/ergo-nipopow-v2-light | grep -qi cuda; then
             echo "ERROR: CUDA dependency leaked into ergo-nipopow-v2-light" >&2
             exit 1
@@ -50,9 +51,13 @@ jobs:
           gh release download v0.4.0 -R "a-shannon/ergo-nipopow-v2" -D release-assets \
             -p "ergo-mainnet-1827840-prod128-dual.npv2.bin" \
             -p "ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin" \
-            -p "tail-1819645-1827840.u32le" \
-            -p "SHA256SUMS.txt"
-          (cd release-assets && grep -E '  (ergo-mainnet-1827840-prod128-dual\.npv2\.bin|ergo-mainnet-1827840-prod128-zisk-stir\.npv2\.bin|tail-1819645-1827840\.u32le)$' SHA256SUMS.txt | sha256sum -c -)
+            -p "tail-1819645-1827840.u32le"
+          # Verify against hard-pinned v0.4.0 SHA-256 digests (independent of downloaded SHA256SUMS.txt)
+          cat <<'EOF' | (cd release-assets && sha256sum -c -)
+          ed4f741ef4bf94c11bfed61d4f26500e60ef9b7d522fd77541009b660cd36356  ergo-mainnet-1827840-prod128-dual.npv2.bin
+          562cfa2100c6a1d74f09c669021d0d01bc2a6cdb2b4d3a34e2b042c0467c3767  ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin
+          b0eb7b08b8b8d281b4cc2382f39da51f78d316c62cd048d52af4d795cadb76f3  tail-1819645-1827840.u32le
+          EOF
 
           LIGHT=target/release/ergo-nipopow-v2-light
 
@@ -67,6 +72,17 @@ jobs:
             --headers-u32le work-light/tail.u32le.gz \
             --save-checkpoint work-light/ckpt-1827840.json
 
+          echo "=== Verify CLI refuses custom --zisk-root-vk without --unsafe-override-vk ==="
+          if "$LIGHT" verify-cert \
+            --cert-bin work-light/stir.npv2.bin.gz \
+            --headers-u32le work-light/tail.u32le.gz \
+            --zisk-root-vk "1,2,3,4" >/tmp/vk_refuse.out 2>&1; then
+            echo "ERROR: custom VK unexpectedly accepted without --unsafe-override-vk" >&2
+            exit 1
+          fi
+          grep -q "unsafe-override-vk" /tmp/vk_refuse.out
+          echo "LIGHT_CLI_PINNED_VK_REFUSAL_OK"
+
           echo "=== Extend LightCheckpoint past 1,827,840 using 136 live mainnet headers (zero STARK, crosses EIP-37 retarget) ==="
           "$LIGHT" extend-tail \
             --checkpoint-in work-light/ckpt-1827840.json \
@@ -79,11 +95,12 @@ jobs:
             --headers-u32le work-light/tail.u32le.gz \
             --state-fixture-json crates/ergo-nipopow-v2-light/testdata/mainnet_1823986_state_proof.json
 
-          echo "=== Live post-STARK, post-EIP37-retarget block 1,827,976 AVL+ ADProofs & Tx Merkle (zero STARK) ==="
+          echo "=== Live post-STARK, post-EIP37-retarget block 1,827,976 AVL+ ADProofs & Tx Merkle (explicit --allow-unconfirmed) ==="
           "$LIGHT" verify-live-state-proof \
             --checkpoint-in work-light/ckpt-1827840.json \
             --new-headers-u32le crates/ergo-nipopow-v2-light/testdata/extension_1827841_1827976.u32le \
-            --state-fixture-json crates/ergo-nipopow-v2-light/testdata/mainnet_1827976_live_state_proof.json
+            --state-fixture-json crates/ergo-nipopow-v2-light/testdata/mainnet_1827976_live_state_proof.json \
+            --allow-unconfirmed
 
           echo "=== Untrusted multi-peer fork selection (1-bit tampered peer rejected fail-closed) ==="
           python3 -c '
@@ -106,26 +123,6 @@ jobs:
             crates/ergo-nipopow-v2-light/testdata/extension_1827841_1827976.u32le \
             crates/ergo-nipopow-v2-light/testdata/mainnet_1827976_live_state_proof.json
 
-          echo "=== Verify browser SDK (web/nipopow-v2.js) cold-verify + extend against compiled .wasm ==="
-          node --input-type=module -e '
-            import fs from "node:fs";
-            import { NiPoPoWV2Wasm } from "./web/nipopow-v2.js";
-            const wasm = fs.readFileSync("target/wasm32-unknown-unknown/release/ergo_nipopow_v2_light.wasm");
-            const cert = fs.readFileSync("work-light/stir.npv2.bin.gz");
-            const tail = fs.readFileSync("work-light/tail.u32le.gz");
-            const ext = fs.readFileSync("crates/ergo-nipopow-v2-light/testdata/extension_1827841_1827976.u32le");
-            const client = await NiPoPoWV2Wasm.load(wasm);
-            const verified = client.verifyCert(cert, tail);
-            if (verified.profile !== "V2Production128" || verified.tip_height !== 1827840) {
-              throw new Error("unexpected verifyCert result: " + JSON.stringify(verified));
-            }
-            const extended = client.extendTail(verified.checkpoint_json, ext);
-            if (extended.tip_height !== 1827976) {
-              throw new Error("unexpected extendTail tip: " + extended.tip_height);
-            }
-            console.log("WEB_SDK_CI_PASS: profile=" + verified.profile + " tip=" + verified.tip_height + " -> " + extended.tip_height);
-          '
-
           echo "=== Verify npm package (@ergo-nipopow-v2/light-wasm) parity, bundled .wasm pack & isolated consumer install ==="
           cmp -s web/nipopow-v2.js packages/light-wasm/index.js
           cp target/wasm32-unknown-unknown/release/ergo_nipopow_v2_light.wasm packages/light-wasm/ergo_nipopow_v2_light.wasm
@@ -139,13 +136,40 @@ jobs:
           import fs from "node:fs";
           import path from "node:path";
           import { createRequire } from "node:module";
-          import { NiPoPoWV2Wasm, parseJsonLosslessInts, encodeVlqUint } from "@ergo-nipopow-v2/light-wasm";
+          import {
+            NiPoPoWV2Wasm,
+            parseJsonLosslessInts,
+            encodeVlqUint,
+            extractBlockStateChanges,
+            encodeErgoBoxJson,
+          } from "@ergo-nipopow-v2/light-wasm";
 
           const parsed = parseJsonLosslessInts('{"value":9007199254740993,"small":42}');
           if (parsed.value !== "9007199254740993" || parsed.small !== 42) {
             throw new Error("lossless Long JSON failed: " + JSON.stringify(parsed));
           }
           encodeVlqUint(parsed.value);
+
+          // Confirm empty tx.id rejected fail-closed in extractBlockStateChanges
+          let emptyTxRejected = false;
+          try {
+            extractBlockStateChanges({ blockTransactions: { transactions: [{ id: "", inputs: [], outputs: [] }] }, adProofs: { proofBytes: "00" } });
+          } catch { emptyTxRejected = true; }
+          if (!emptyTxRejected) throw new Error("empty tx.id was not rejected");
+
+          // Confirm encodeErgoBoxJson handles >2^53 box value cleanly
+          const boxBytes = encodeErgoBoxJson({
+            boxId: "11".repeat(32),
+            value: "9007199254740993",
+            ergoTree: "0008cd02" + "22".repeat(32),
+            creationHeight: 1827976,
+            assets: [],
+            additionalRegisters: {},
+            transactionId: "33".repeat(32),
+            index: 0,
+          });
+          if (boxBytes.length < 40) throw new Error("unexpected encoded box length");
+
           const req = createRequire(import.meta.url);
           const wasmPath = req.resolve("@ergo-nipopow-v2/light-wasm/ergo_nipopow_v2_light.wasm");
           const wasm = fs.readFileSync(wasmPath);
@@ -153,39 +177,71 @@ jobs:
           const cert = fs.readFileSync(path.join(root, "work-light/stir.npv2.bin.gz"));
           const tail = fs.readFileSync(path.join(root, "work-light/tail.u32le.gz"));
           const ext = fs.readFileSync(path.join(root, "crates/ergo-nipopow-v2-light/testdata/extension_1827841_1827976.u32le"));
+          const fixObj = JSON.parse(fs.readFileSync(path.join(root, "crates/ergo-nipopow-v2-light/testdata/mainnet_1827976_live_state_proof.json"), "utf8"));
+
           const client = await NiPoPoWV2Wasm.load(wasm);
           const v = client.verifyCert(cert, tail);
-          if (v.profile !== "V2Production128" || v.openvm_half_verified !== false || v.tip_height !== 1827840) {
+          if (v.profile !== "V2Production128" || v.openvm_half_verified !== false || v.vk_pinned !== true || v.tip_height !== 1827840) {
             throw new Error("unexpected npm verifyCert: " + JSON.stringify(v));
           }
-          const e = client.extendTail(v.checkpoint_json, ext);
-          if (e.tip_height !== 1827976) {
-            throw new Error("unexpected npm extendTail: " + JSON.stringify(e));
+          // Default extendTail enforces Date.now() +20 min clock guard
+          const syncState = client.initSyncState(v.checkpoint_json);
+          const e = client.advanceOrReorg(syncState, ext);
+          if (e.tip_height !== 1827976 || e.reorg_adopted !== false) {
+            throw new Error("unexpected npm advanceOrReorg: " + JSON.stringify(e));
           }
-          console.log("NPM_LIGHT_WASM_PACKAGE_CI_PASS: wasm=" + wasm.length + " tip=" + v.tip_height + "->" + e.tip_height);
+
+          // Extract descending [1827976, 1827975] and verifyCheckpointBlockState
+          const hdrs = [];
+          const dv = new DataView(ext.buffer, ext.byteOffset, ext.byteLength);
+          for (let pos = 0; pos < ext.byteLength; ) {
+            const len = dv.getUint32(pos, true);
+            hdrs.push(ext.subarray(pos + 4, pos + 4 + len));
+            pos += 4 + len;
+          }
+          const h1 = hdrs[hdrs.length - 1], h0 = hdrs[hdrs.length - 2];
+          const chainDesc = Buffer.alloc(8 + h1.length + h0.length);
+          chainDesc.writeUInt32LE(h1.length, 0);
+          Buffer.from(h1).copy(chainDesc, 4);
+          chainDesc.writeUInt32LE(h0.length, 4 + h1.length);
+          Buffer.from(h0).copy(chainDesc, 8 + h1.length);
+          const blk = client.verifyCheckpointBlockState(e.checkpoint_json, chainDesc, JSON.stringify({
+            ad_proofs_hex: fixObj.ad_proofs_hex,
+            spent_box_ids: fixObj.spent_box_ids,
+            created_boxes: fixObj.created_boxes,
+            merkle_tx_proof: fixObj.merkle_tx_proof,
+            expected_tx_id: fixObj.merkle_tx_proof.leafData,
+            min_confirmations: 0,
+          }));
+          if (!blk.tx_merkle_verified || blk.mature_exact_tail !== false) {
+            throw new Error("unexpected npm verifyCheckpointBlockState: " + JSON.stringify(blk));
+          }
+          console.log("NPM_LIGHT_WASM_PACKAGE_CI_PASS: wasm=" + wasm.length + " tip=" + v.tip_height + "->" + e.tip_height + " block=" + blk.height);
           EOF
           (cd work-light/consumer-test && node smoke.mjs)
 
           echo "=== Regression test: verify_exact_tail binds strictly to certified statement tip (PR #1) ==="
           NPV2_CERT_BIN="$PWD/release-assets/ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin" \
           NPV2_TAIL_U32LE="$PWD/release-assets/tail-1819645-1827840.u32le" \
-            cargo test --release -p ergo-nipopow-v2-core --test tail_binds_statement -- --ignored --nocapture
+            cargo test --locked --release -p ergo-nipopow-v2-core --test tail_binds_statement -- --ignored --nocapture
 
   cold-cpu-verify-mainnet-certificates:
     name: Cold Zero-CUDA CPU Verification of Mainnet 128-Bit Dual Certificates
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.100.1"
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: host-aggregator
 
       - name: Build CPU-only (zero-CUDA) full Dual-Proof verifier
         run: |
-          cargo build --manifest-path host-aggregator/Cargo.toml --release --no-default-features
+          cargo build --locked --manifest-path host-aggregator/Cargo.toml --release --no-default-features
           if ldd host-aggregator/target/release/ergo-nipopow-v2-aggregator | grep -qi cuda; then
             echo "ERROR: CUDA dependency leaked into CPU-only verifier" >&2
             exit 1
@@ -202,9 +258,14 @@ jobs:
             -p "ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin" \
             -p "tail-1819645-1827840.u32le" \
             -p "root-agg.vk" \
-            -p "root-baseline.json" \
-            -p "SHA256SUMS.txt"
-          (cd release-assets && grep -E '  (ergo-mainnet-1827840-prod128-dual\.npv2\.bin|ergo-mainnet-1827840-prod128-zisk-stir\.npv2\.bin|tail-1819645-1827840\.u32le|root-agg\.vk|root-baseline\.json)$' SHA256SUMS.txt | sha256sum -c -)
+            -p "root-baseline.json"
+          cat <<'EOF' | (cd release-assets && sha256sum -c -)
+          ed4f741ef4bf94c11bfed61d4f26500e60ef9b7d522fd77541009b660cd36356  ergo-mainnet-1827840-prod128-dual.npv2.bin
+          562cfa2100c6a1d74f09c669021d0d01bc2a6cdb2b4d3a34e2b042c0467c3767  ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin
+          b0eb7b08b8b8d281b4cc2382f39da51f78d316c62cd048d52af4d795cadb76f3  tail-1819645-1827840.u32le
+          15d415ec0e8dc7910c771c0fc699b0ebec5a42512c595a8f5e9dcd962e6c1d2b  root-agg.vk
+          4e1441e68c98cf3c99aaf5095ed79f5a1e4bd0ac88c785b6ad51e6a7e0a77d58  root-baseline.json
+          EOF
 
           AGG=host-aggregator/target/release/ergo-nipopow-v2-aggregator
           ZISK_VK="11772000642296811191,2917608110684279903,7269122849900466967,12697094355253129467"

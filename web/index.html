@@ -93,7 +93,7 @@
     </section>
 
     <section class="card">
-      <h2>3. Trustless Live Block AVL+ ADProofs &amp; Tx Merkle (Up to 1,024 Blocks Behind Tip) <span id="b3" class="badge">idle</span></h2>
+      <h2>3. Trustless Live Block AVL+ ADProofs &amp; Tx Merkle (Up to 8,192 Blocks Behind Tip) <span id="b3" class="badge">idle</span></h2>
       <div class="row">
         <label>Live block height (0 = default confirmed height tip &minus; 64)
           <input id="liveBlockHeight" type="number" value="0" min="0" step="1" />
@@ -105,7 +105,11 @@
       <div class="row">
         <label class="inline">
           <input id="chkUnconfirmed" type="checkbox" />
-          Allow unconfirmed block inspection (&lt; 64 confirmations; default enforces k<sub>0</sub> = 64 confirmations)
+          Allow unconfirmed block inspection (&lt; 64 confirmations; default enforces k<sub>0</sub> = 64 confirmations under honest fork choice)
+        </label>
+        <label class="inline">
+          <input id="chkMature" type="checkbox" />
+          Require stateless 128-bit exact-tail maturity guard (~3,854 blocks, no fork-choice assumption)
         </label>
       </div>
       <div class="row">
@@ -137,8 +141,8 @@
       PROD128_MIN_CONFIRMATIONS,
     } from "./nipopow-v2.js";
 
-    const LS_KEY = "ergo_nipopow_v2_checkpoint_v043";
-    const LS_BASE_KEY = "ergo_nipopow_v2_base_checkpoint_v043";
+    const LS_KEY = "ergo_nipopow_v2_checkpoint_v044";
+    const LS_BASE_KEY = "ergo_nipopow_v2_base_checkpoint_v044";
     const worker = new Worker("./worker.js", { type: "module" });
     let nextId = 1;
     let stateGen = 0;
@@ -396,8 +400,9 @@
         const nodeUrl = $("nodeUrl").value.trim();
         const targetHeight = parseInt($("liveBlockHeight").value, 10) || 0;
         const txRaw = $("liveTxSel").value.trim();
-        const txSelector = txRaw.length === 64 ? txRaw : (parseInt(txRaw, 10) || 0);
+        const txSelector = txRaw.length > 0 ? txRaw : 0;
         const allowUnconfirmed = $("chkUnconfirmed").checked;
+        const requireExactTailMaturity = $("chkMature").checked;
         const cp = JSON.parse(checkpointJson);
         const hLabel = targetHeight > 0
           ? targetHeight
@@ -409,13 +414,19 @@
           targetHeight,
           txSelector,
           allowUnconfirmed,
+          requireExactTailMaturity,
         });
-        const statusCls = res.confirmed_k0 ? "ok" : "warn";
-        const confTag = res.confirmed_k0
-          ? `CONFIRMED (${res.confirmations} conf)`
-          : `UNCONFIRMED (${res.confirmations} < 64 conf)`;
+        if (!res.tx_merkle_verified) {
+          throw new Error("Requested transaction Merkle proof was not verified");
+        }
+        const statusCls = res.mature_exact_tail || res.confirmed_k0 ? "ok" : "warn";
+        const confTag = res.mature_exact_tail
+          ? `MATURE 128-BIT (${res.confirmations} conf)`
+          : res.confirmed_k0
+            ? `CONFIRMED k0 (${res.confirmations} conf, PoW fork-choice)`
+            : `UNCONFIRMED (${res.confirmations} < 64 conf)`;
         setBadge("b3", `#${res.height} ${confTag}`, statusCls);
-        log(`LIVE_NODE_BLOCK_ADPROOFS_PASS: h=${res.height} [${confTag}] chain=${res.header_chain_len} hdrs ad_bytes=${res.ad_bytes} lookups=${res.lookup_count} spent=${res.spent_count} created=${res.created_count} node_txs=${res.node_reported_tx_count} avl=${res.prev_state_root.slice(0, 12)}..->${res.next_state_root.slice(0, 12)}.. verified_tx=${(res.verified_tx_id || "").slice(0, 16)}.. merkle=${res.tx_merkle_verified} in ${res.elapsedMs.toFixed(1)} ms`);
+        log(`LIVE_NODE_BLOCK_ADPROOFS_PASS: h=${res.height} [${confTag}] mature_exact_tail=${res.mature_exact_tail} chain=${res.header_chain_len} hdrs ad_bytes=${res.ad_bytes} lookups=${res.lookup_count} (existing=${res.existing_lookup_count}, intra=${res.intra_block_lookup_count}) spent=${res.spent_count} created=${res.created_count} node_txs=${res.node_reported_tx_count} avl=${res.prev_state_root.slice(0, 12)}..->${res.next_state_root.slice(0, 12)}.. verified_tx=${(res.verified_tx_id || "").slice(0, 16)}.. merkle=${res.tx_merkle_verified} in ${res.elapsedMs.toFixed(1)} ms`);
       } catch (e) {
         setBadge("b3", "FAILED", "err");
         log(`ERROR: ${e.message}`);
@@ -439,9 +450,10 @@
           checkpointJson: baseCheckpointJson || checkpointJson,
           extBytes,
           fixtureBytes,
+          allowUnconfirmed: true,
         });
-        setBadge("b3", "FIXTURE #1827976 OK", "ok");
-        log(`OFFLINE_FIXTURE_STATE_PROOF_PASS: h=${res.live_height} ad_bytes=${res.ad_bytes} spent=${res.spent_count} created=${res.created_count} avl=${res.prev_state_root.slice(0, 12)}..->${res.next_state_root.slice(0, 12)}.. verified_tx=${res.verified_tx_id.slice(0, 16)}.. merkle=${res.tx_merkle_verified} in ${res.elapsedMs.toFixed(1)} ms`);
+        setBadge("b3", "FIXTURE #1827976 OK (0 conf)", "warn");
+        log(`OFFLINE_FIXTURE_STATE_PROOF_PASS: h=${res.live_height} [UNCONFIRMED tip fixture: conf=${res.confirmations}] ad_bytes=${res.ad_bytes} spent=${res.spent_count} created=${res.created_count} avl=${res.prev_state_root.slice(0, 12)}..->${res.next_state_root.slice(0, 12)}.. verified_tx=${res.verified_tx_id.slice(0, 16)}.. merkle=${res.tx_merkle_verified} in ${res.elapsedMs.toFixed(1)} ms`);
       } catch (e) {
         setBadge("b3", "FAILED", "err");
         log(`ERROR: ${e.message}`);

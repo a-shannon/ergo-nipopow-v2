@@ -2,6 +2,9 @@ export const MAX_CERT_COMPRESSED_BYTES: number;
 export const MAX_TAIL_COMPRESSED_BYTES: number;
 export const MAX_WASM_BYTES: number;
 export const MAX_NODE_JSON_BYTES: number;
+export const MAX_HEADER_CHAIN_LEN: number;
+export const MAX_SYNC_CHUNK_HEADERS: number;
+export const MAX_TOTAL_SYNC_HEADERS: number;
 export const PROD128_MIN_CONFIRMATIONS: number;
 
 export interface ErgoHeaderJson {
@@ -37,6 +40,7 @@ export interface ErgoBoxJson {
 export interface ExtractedBlockStateChanges {
   ad_proofs_hex: string;
   lookup_box_ids: string[];
+  intra_block_output_ids: string[];
   spent_box_ids: string[];
   created_boxes: Array<{ box_id: string; raw_bytes_hex: string }>;
   node_reported_tx_count: number;
@@ -46,6 +50,29 @@ export interface ExtractedBlockStateChanges {
 export interface LiveHeadersFetchResult {
   headers: ErgoHeaderJson[];
   u32le: Uint8Array;
+}
+
+export interface ChunkedSyncOptions {
+  count?: number;
+  chunkSize?: number;
+  maxTotalHeaders?: number;
+  nowMs?: number | null;
+  syncStateJson?: string | null;
+  onProgress?: ((p: { fetched: number; tipHeight: number; targetHeight: number }) => void) | null;
+}
+
+export interface ChunkedSyncResult {
+  headers_verified: number;
+  prev_tip_height: number;
+  tip_height: number;
+  tip_id: string;
+  tip_state_root: string;
+  checkpoint_json: string;
+  sync_state_json: string | null;
+  nodeTipHeight: number;
+  nodeFullHeight: number;
+  wireBytes: number;
+  elapsedMs: number;
 }
 
 export interface LiveBlockProofBundle {
@@ -61,6 +88,7 @@ export interface VerifiedColdCert {
   profile: "V2Production128";
   backend: "ZiskStirV14" | "DualZiskV14OpenVmV21";
   verified_proof: string;
+  vk_pinned: boolean;
   dual_openvm_present: boolean;
   openvm_half_verified: false;
   query_height: number;
@@ -82,13 +110,32 @@ export interface ExtendedTailResult {
   elapsedMs: number;
 }
 
+export interface SyncStepResult {
+  headers_verified: number;
+  prev_tip_height: number;
+  tip_height: number;
+  tip_id: string;
+  tip_state_root: string;
+  total_work: string;
+  reorg_adopted: boolean;
+  reorg_depth: number;
+  checkpoint_json: string;
+  sync_state_json: string;
+  elapsedMs: number;
+}
+
 export interface LiveStateProofResult {
   live_height: number;
   tip_height: number;
+  confirmations: number;
+  confirmed_k0: boolean;
+  unconfirmed_warning: boolean;
   prev_state_root: string;
   next_state_root: string;
   ad_bytes: number;
   lookup_count: number;
+  existing_lookup_count: number;
+  intra_block_lookup_count: number;
   spent_count: number;
   created_count: number;
   tx_merkle_verified: boolean;
@@ -102,11 +149,16 @@ export interface CheckpointBlockStateResult {
   tip_height: number;
   confirmations: number;
   confirmed_k0: boolean;
+  mature_exact_tail: boolean;
+  post_k0_work: string;
+  required_exact_tail_work: string;
   header_chain_len: number;
   prev_state_root: string;
   next_state_root: string;
   ad_bytes: number;
   lookup_count: number;
+  existing_lookup_count: number;
+  intra_block_lookup_count: number;
   spent_count: number;
   created_count: number;
   tx_merkle_verified: boolean;
@@ -128,15 +180,24 @@ export function fetchLiveHeadersU32le(
   nodeUrl: string,
   fromHeightExclusive: number,
   toHeightInclusive: number,
-  onProgress?: ((p: { fetched: number; tipHeight: number; targetHeight: number }) => void) | null
+  onProgress?: ((p: { fetched: number; tipHeight: number; targetHeight: number }) => void) | null,
+  maxHeaders?: number
 ): Promise<LiveHeadersFetchResult>;
+
+export function syncCheckpointChunked(
+  client: NiPoPoWV2Wasm,
+  nodeUrl: string,
+  checkpointJson: string,
+  options?: ChunkedSyncOptions
+): Promise<ChunkedSyncResult>;
 
 export function fetchLiveBlockProofBundle(
   nodeUrl: string,
   checkpointTipHeight: number,
   targetHeight: number,
-  txSelector?: number | string,
-  minConfirmations?: number
+  txSelector?: number | string | null,
+  minConfirmations?: number,
+  requireExactTailMaturity?: boolean
 ): Promise<LiveBlockProofBundle>;
 
 export class NiPoPoWV2Wasm {
@@ -150,14 +211,30 @@ export class NiPoPoWV2Wasm {
     certBytes: Uint8Array,
     tailBytes: Uint8Array,
     queryHeight?: number,
+    vkCsv?: string,
+    options?: { unsafeAllowCustomVk?: boolean }
+  ): VerifiedColdCert;
+
+  verifyCertUnsafeCustomVk(
+    certBytes: Uint8Array,
+    tailBytes: Uint8Array,
+    queryHeight?: number,
     vkCsv?: string
   ): VerifiedColdCert;
 
   extendTail(
     checkpointJson: string,
     extU32leBytes: Uint8Array,
-    nowMs?: number
+    nowMs?: number | null
   ): ExtendedTailResult;
+
+  initSyncState(checkpointJson: string): string;
+
+  advanceOrReorg(
+    syncStateJson: string,
+    extU32leBytes: Uint8Array,
+    nowMs?: number | null
+  ): SyncStepResult;
 
   verifyLiveStateProof(
     checkpointJson: string,

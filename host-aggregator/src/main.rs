@@ -1,5 +1,5 @@
 //! Production Depth-2 Recursive STARK Aggregator & Cold Certificate Verifier
-//! for Ergo NiPoPoW V2 (`V2Production128`, strict 128-bit end-to-end security with
+//! for Ergo NiPoPoW V2 (`V2Production128`, 128-bit analytical sampling with
 //! Heterogeneous Dual-Proof ZisK v1.4.0-alpha STIR + OpenVM v2.1.0 SWIRL/WHIR).
 //!
 //! Commands:
@@ -62,7 +62,7 @@ use ergo_nipopow_v2_core::segment::{
     check_bootstrap_eligibility, merge_segments, BootstrapStatement, BoundaryState, SegmentSummary,
 };
 use ergo_nipopow_v2_core::tail::verify_exact_tail;
-use zisk_verifier::keys::{VADCOP_FINAL_COMPRESSED_VK_BLAKE3, VADCOP_FINAL_VK_BLAKE3};
+use zisk_verifier::keys::VADCOP_FINAL_COMPRESSED_VK_BLAKE3;
 
 cfg_if::cfg_if! {
     if #[cfg(feature = "cuda")] {
@@ -285,11 +285,12 @@ fn verify_zisk_root_proof_bytes(
             saved.proof.hash
         ));
     }
-    let setup_vk = if saved.proof.compressed {
-        &VADCOP_FINAL_COMPRESSED_VK_BLAKE3
-    } else {
-        &VADCOP_FINAL_VK_BLAKE3
-    };
+    if !saved.proof.compressed {
+        return Err(eyre!(
+            "zisk proof stage must be STIR compressed (--minimal); uncompressed FRI proofs are refused"
+        ));
+    }
+    let setup_vk = &VADCOP_FINAL_COMPRESSED_VK_BLAKE3;
     if proof_bytes.len() % 8 != 0 {
         return Err(eyre!("zisk proof bytes not 8-byte aligned"));
     }
@@ -539,8 +540,17 @@ fn read_u32le_headers(path: &Path) -> Result<Vec<Vec<u8>>> {
     let mut headers = Vec::new();
     let mut len_buf = [0u8; 4];
     loop {
-        match r.read_exact(&mut len_buf) {
-            Ok(()) => {
+        let mut first = [0u8; 1];
+        match r.read(&mut first)? {
+            0 => break,
+            1 => {
+                len_buf[0] = first[0];
+                r.read_exact(&mut len_buf[1..]).map_err(|_| {
+                    eyre!(
+                        "truncated u32le header length prefix (1..3 trailing bytes) in {}",
+                        path.display()
+                    )
+                })?;
                 let len = u32::from_le_bytes(len_buf) as usize;
                 if len == 0 || len > MAX_HEADER_BYTES {
                     return Err(eyre!(
@@ -554,8 +564,7 @@ fn read_u32le_headers(path: &Path) -> Result<Vec<Vec<u8>>> {
                 r.read_exact(&mut raw)?;
                 headers.push(raw);
             }
-            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
-            Err(e) => return Err(e.into()),
+            _ => unreachable!(),
         }
     }
     Ok(headers)

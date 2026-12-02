@@ -12,6 +12,9 @@ export const MAX_CERT_COMPRESSED_BYTES = 12 * 1024 * 1024;
 export const MAX_TAIL_COMPRESSED_BYTES = 8 * 1024 * 1024;
 export const MAX_WASM_BYTES = 16 * 1024 * 1024;
 export const MAX_NODE_JSON_BYTES = 16 * 1024 * 1024;
+export const MAX_HEADER_CHAIN_LEN = 8192;
+export const MAX_SYNC_CHUNK_HEADERS = 2048;
+export const MAX_TOTAL_SYNC_HEADERS = 250000;
 export const PROD128_MIN_CONFIRMATIONS = 64;
 
 export function hexToBytes(hex) {
@@ -241,8 +244,16 @@ export function extractBlockStateChanges(blockJson) {
   }
   const toRemove = new Map();
   const toInsert = new Map();
+  const intraBlockOutputIds = new Set();
   const lookupBoxIds = [];
-  for (const tx of txs) {
+  const txIds = [];
+  for (let ti = 0; ti < txs.length; ti++) {
+    const tx = txs[ti];
+    const txId = String(tx?.id || "").toLowerCase();
+    if (txId.length !== 64 || !/^[0-9a-f]{64}$/.test(txId)) {
+      throw new Error(`Invalid or missing tx.id at block transaction index ${ti}: ${tx?.id}`);
+    }
+    txIds.push(txId);
     for (const di of tx.dataInputs || []) {
       const id = String(di.boxId || "").toLowerCase();
       if (id.length !== 64 || !/^[0-9a-f]{64}$/.test(id)) {
@@ -269,6 +280,7 @@ export function extractBlockStateChanges(blockJson) {
       if (id.length !== 64 || !/^[0-9a-f]{64}$/.test(id)) {
         throw new Error(`Invalid output boxId: ${out.boxId}`);
       }
+      intraBlockOutputIds.add(id);
       toInsert.set(id, { box_id: id, raw_bytes_hex: bytesToHex(encodeErgoBoxJson(out)) });
     }
   }
@@ -279,10 +291,11 @@ export function extractBlockStateChanges(blockJson) {
   return {
     ad_proofs_hex: blockJson?.adProofs?.proofBytes || "",
     lookup_box_ids: lookupBoxIds,
+    intra_block_output_ids: Array.from(intraBlockOutputIds).sort(),
     spent_box_ids: spentBoxIds,
     created_boxes: createdBoxes,
     node_reported_tx_count: txs.length,
-    tx_ids: txs.map((t) => String(t.id || "").toLowerCase()),
+    tx_ids: txIds,
   };
 }
 
@@ -401,13 +414,20 @@ export async function fetchLiveHeadersU32le(
   nodeUrl,
   fromHeightExclusive,
   toHeightInclusive,
-  onProgress = null
+  onProgress = null,
+  maxHeaders = MAX_HEADER_CHAIN_LEN
 ) {
   if (!Number.isInteger(fromHeightExclusive) || !Number.isInteger(toHeightInclusive)) {
     throw new Error("fromHeightExclusive and toHeightInclusive must be integers");
   }
   if (toHeightInclusive <= fromHeightExclusive) {
     throw new Error(`Invalid height range (${fromHeightExclusive}, ${toHeightInclusive}]`);
+  }
+  const requestedSpan = toHeightInclusive - fromHeightExclusive;
+  if (!Number.isInteger(maxHeaders) || maxHeaders < 1 || requestedSpan > maxHeaders) {
+    throw new Error(
+      `Requested header range (${requestedSpan} headers) exceeds single-batch cap ${maxHeaders}; use syncCheckpointChunked for bounded streaming catch-up`
+    );
   }
   const base = nodeUrl.replace(/\/+$/, "");
   const allHeaders = [];
@@ -452,20 +472,132 @@ export async function fetchLiveHeadersU32le(
 }
 
 /**
- * Fetch a live block's descending header chain `[tip, ..., target, target - 1]`, real `ADProofs`,
- * full `StateChanges` (including `dataInputs` & intra-block spend cancellation), and Scorex
+ * Bounded streaming catch-up against an untrusted Ergo node: fetches, verifies in WASM
+ * (enforcing `+20 min` clock drift via `Date.now()`), advances the checkpoint (or bounded-rollback
+ * `LightSyncState`), and discards each chunk of at most `MAX_SYNC_CHUNK_HEADERS` (2,048) headers
+ * before fetching the next chunk. Prevents malicious-node OOM even on `count = 0` full catch-up.
+ */
+export async function syncCheckpointChunked(client, nodeUrl, checkpointJson, options = {}) {
+  const base = nodeUrl.replace(/\/+$/, "");
+  const ckptObj = JSON.parse(checkpointJson);
+  const startTip = Number(ckptObj?.tip_height);
+  if (!Number.isInteger(startTip) || startTip < 1) {
+    throw new Error("Invalid checkpoint_json: missing tip_height");
+  }
+  const chunkSize = Math.min(
+    Math.max(1, Number(options.chunkSize || MAX_SYNC_CHUNK_HEADERS)),
+    MAX_SYNC_CHUNK_HEADERS
+  );
+  const maxTotalHeaders = Math.min(
+    Math.max(1, Number(options.maxTotalHeaders || MAX_TOTAL_SYNC_HEADERS)),
+    MAX_TOTAL_SYNC_HEADERS
+  );
+  const requestedCount = Number(options.count || 0);
+  const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
+  const nowMs = options.nowMs !== undefined ? options.nowMs : Date.now();
+
+  const infoRaw = await fetchBoundedBytes(`${base}/info`, 1024 * 1024);
+  const info = parseJsonLosslessInts(textDec.decode(infoRaw));
+  const nodeTip = Number(info.headersHeight ?? info.fullHeight);
+  const nodeFullHeight = Number(info.fullHeight ?? nodeTip);
+  if (!Number.isInteger(nodeTip) || nodeTip < startTip) {
+    throw new Error(`Node tip (${nodeTip}) is behind checkpoint (${startTip})`);
+  }
+  if (nodeTip === startTip) {
+    const atRaw = await fetchBoundedBytes(`${base}/blocks/at/${startTip}`, 64 * 1024);
+    const ids = JSON.parse(textDec.decode(atRaw));
+    const nodeId = String(ids?.[0] || "").toLowerCase();
+    const ckptId = Array.isArray(ckptObj.tip_id)
+      ? ckptObj.tip_id.map((b) => b.toString(16).padStart(2, "0")).join("")
+      : String(ckptObj.tip_id || "").toLowerCase();
+    if (nodeId && ckptId && nodeId !== ckptId) {
+      throw new Error(
+        `Same-height fork detected at ${startTip}: node id ${nodeId.slice(0, 12)}.. != checkpoint id ${ckptId.slice(0, 12)}.. (re-run cold verify or pass syncStateJson to reorg)`
+      );
+    }
+    throw new Error(`Already synced to node tip height ${startTip}`);
+  }
+
+  const desiredTarget = requestedCount > 0 ? Math.min(startTip + requestedCount, nodeTip) : nodeTip;
+  const totalSpan = desiredTarget - startTip;
+  if (totalSpan > maxTotalHeaders) {
+    throw new Error(
+      `Requested catch-up span (${totalSpan} headers, ${startTip} -> ${desiredTarget}) exceeds bounded safety cap ${maxTotalHeaders}; specify a smaller count or raise maxTotalHeaders explicitly`
+    );
+  }
+
+  let curCheckpointJson = checkpointJson;
+  let curSyncStateJson = options.syncStateJson || null;
+  let curHeight = startTip;
+  let totalWireBytes = 0;
+  let totalHeadersVerified = 0;
+  let totalElapsedMs = 0;
+  let lastTipId = "";
+  let lastTipStateRoot = "";
+
+  while (curHeight < desiredTarget) {
+    const chunkEnd = Math.min(curHeight + chunkSize, desiredTarget);
+    const { u32le } = await fetchLiveHeadersU32le(
+      nodeUrl,
+      curHeight,
+      chunkEnd,
+      (prog) => {
+        if (onProgress) {
+          onProgress({
+            fetched: totalHeadersVerified + prog.fetched,
+            tipHeight: prog.tipHeight,
+            targetHeight: desiredTarget,
+          });
+        }
+      },
+      chunkSize
+    );
+    const step = curSyncStateJson
+      ? client.advanceOrReorg(curSyncStateJson, u32le, nowMs)
+      : client.extendTail(curCheckpointJson, u32le, nowMs);
+    curCheckpointJson = step.checkpoint_json;
+    if (step.sync_state_json) curSyncStateJson = step.sync_state_json;
+    curHeight = step.tip_height;
+    totalWireBytes += u32le.byteLength;
+    totalHeadersVerified += step.headers_verified;
+    totalElapsedMs += step.elapsedMs;
+    lastTipId = step.tip_id;
+    lastTipStateRoot = step.tip_state_root;
+  }
+
+  return {
+    headers_verified: totalHeadersVerified,
+    prev_tip_height: startTip,
+    tip_height: curHeight,
+    tip_id: lastTipId,
+    tip_state_root: lastTipStateRoot,
+    checkpoint_json: curCheckpointJson,
+    sync_state_json: curSyncStateJson,
+    nodeTipHeight: nodeTip,
+    nodeFullHeight,
+    wireBytes: totalWireBytes,
+    elapsedMs: totalElapsedMs,
+  };
+}
+
+/**
+ * Fetch a live block's descending header chain `[tip, ..., target, target - 1]` (up to
+ * `MAX_HEADER_CHAIN_LEN = 8,192` headers), real `ADProofs`, full `StateChanges` (including
+ * `dataInputs`, intra-block output tracking, and intra-block spend cancellation), and Scorex
  * transaction Merkle inclusion proof from an untrusted Ergo node.
  *
  * Fetches `/blocks/${blockId}` using the EXACT `blockId` taken from the descending header chain
- * (never `/blocks/at/{H}`) so a concurrent reorg cannot mix branches, and passes `expected_tx_id`
- * + `min_confirmations` directly into WASM for strict fail-closed binding.
+ * (never `/blocks/at/{H}`) so a concurrent reorg cannot mix branches, and passes `expected_tx_id`,
+ * `min_confirmations`, `intra_block_output_ids`, and `require_exact_tail_maturity` directly into
+ * WASM for strict fail-closed binding.
  */
 export async function fetchLiveBlockProofBundle(
   nodeUrl,
   checkpointTipHeight,
   targetHeight,
   txSelector = 0,
-  minConfirmations = PROD128_MIN_CONFIRMATIONS
+  minConfirmations = PROD128_MIN_CONFIRMATIONS,
+  requireExactTailMaturity = false
 ) {
   const base = nodeUrl.replace(/\/+$/, "");
   if (!Number.isInteger(targetHeight) || !Number.isInteger(checkpointTipHeight)) {
@@ -479,9 +611,9 @@ export async function fetchLiveBlockProofBundle(
   if (targetHeight < 2) {
     throw new Error(`Target height must be >= 2, got ${targetHeight}`);
   }
-  if (checkpointTipHeight - targetHeight > 1024) {
+  if (checkpointTipHeight - targetHeight + 2 > MAX_HEADER_CHAIN_LEN) {
     throw new Error(
-      `Target height ${targetHeight} is more than 1,024 blocks behind tip ${checkpointTipHeight} (max browser walk: 1,024)`
+      `Target height ${targetHeight} exceeds max descending header chain window (${MAX_HEADER_CHAIN_LEN} headers behind tip ${checkpointTipHeight})`
     );
   }
   const confirmations = checkpointTipHeight - targetHeight;
@@ -491,7 +623,13 @@ export async function fetchLiveBlockProofBundle(
     );
   }
 
-  const { headers } = await fetchLiveHeadersU32le(nodeUrl, targetHeight - 2, checkpointTipHeight);
+  const { headers } = await fetchLiveHeadersU32le(
+    nodeUrl,
+    targetHeight - 2,
+    checkpointTipHeight,
+    null,
+    MAX_HEADER_CHAIN_LEN
+  );
   const descHeaders = headers.slice().reverse();
   const targetHeader = descHeaders[descHeaders.length - 2];
   const blockId = String(targetHeader?.id || "").toLowerCase();
@@ -510,13 +648,16 @@ export async function fetchLiveBlockProofBundle(
   }
 
   let requestedTxId = null;
-  if (typeof txSelector === "string" && txSelector.trim().length > 0) {
-    const clean = txSelector.trim().toLowerCase();
+  if (txSelector === null || txSelector === undefined) {
+    requestedTxId = null;
+  } else if (typeof txSelector === "string" && txSelector.trim().length > 0) {
+    const rawClean = txSelector.trim();
+    const clean = (rawClean.startsWith("0x") || rawClean.startsWith("0X") ? rawClean.slice(2) : rawClean).toLowerCase();
     if (/^[0-9a-f]{64}$/.test(clean)) {
       requestedTxId = clean;
-    } else if (/^\d+$/.test(clean)) {
-      const idx = Number(clean);
-      if (idx >= changes.tx_ids.length) {
+    } else if (/^\d+$/.test(rawClean)) {
+      const idx = Number(rawClean);
+      if (!Number.isSafeInteger(idx) || idx < 0 || idx >= changes.tx_ids.length) {
         throw new Error(`Tx index ${idx} out of range (block has ${changes.tx_ids.length} txs)`);
       }
       requestedTxId = changes.tx_ids[idx];
@@ -528,10 +669,15 @@ export async function fetchLiveBlockProofBundle(
       throw new Error(`Tx index ${txSelector} out of range (block has ${changes.tx_ids.length} txs)`);
     }
     requestedTxId = changes.tx_ids[txSelector];
+  } else {
+    throw new Error(`Invalid txSelector type: expected number, 64-hex string, or null`);
   }
 
   let merkleTxProof = null;
-  if (requestedTxId) {
+  if (requestedTxId !== null) {
+    if (!/^[0-9a-f]{64}$/.test(requestedTxId)) {
+      throw new Error(`Resolved requestedTxId is invalid: ${requestedTxId}`);
+    }
     merkleTxProof = await fetchBoundedJsonLossless(
       `${base}/blocks/${blockId}/proofFor/${requestedTxId}`,
       1024 * 1024
@@ -541,11 +687,13 @@ export async function fetchLiveBlockProofBundle(
   const blockProofJson = JSON.stringify({
     ad_proofs_hex: changes.ad_proofs_hex,
     lookup_box_ids: changes.lookup_box_ids,
+    intra_block_output_ids: changes.intra_block_output_ids,
     spent_box_ids: changes.spent_box_ids,
     created_boxes: changes.created_boxes,
     merkle_tx_proof: merkleTxProof,
     expected_tx_id: requestedTxId,
     min_confirmations: minConfirmations,
+    require_exact_tail_maturity: Boolean(requireExactTailMaturity),
   });
 
   return {
@@ -615,34 +763,44 @@ export class NiPoPoWV2Wasm {
     return textDec.decode(new Uint8Array(this.exp.memory.buffer, ptr, len));
   }
 
-  verifyCert(certBytes, tailBytes, queryHeight = 1823986, vkCsv = "") {
-    this._ensureHealthy();
-    let vkBytes = new Uint8Array(0);
-    if (vkCsv && vkCsv.trim().length > 0) {
-      const parts = vkCsv
-        .replace(/^\[|\]$/g, "")
-        .split(",")
-        .map((s) => BigInt(s.trim()));
-      if (parts.length !== 4) throw new Error("vkCsv must contain 4 u64 limbs");
-      vkBytes = new Uint8Array(32);
-      const dv = new DataView(vkBytes.buffer);
-      for (let i = 0; i < 4; i++) dv.setBigUint64(i * 8, parts[i], true);
+  _parseVkCsv(vkCsv) {
+    if (!vkCsv || vkCsv.trim().length === 0) return new Uint8Array(0);
+    const trimmed = vkCsv.trim().replace(/^\[|\]$/g, "");
+    const parts = trimmed.split(",").map((s) => BigInt(s.trim()));
+    if (parts.length !== 4) throw new Error("vkCsv must contain 4 u64 limbs");
+    const vkBytes = new Uint8Array(32);
+    const dv = new DataView(vkBytes.buffer);
+    for (let i = 0; i < 4; i++) {
+      if (parts[i] < 0n || parts[i] > 0xffffffffffffffffn) {
+        throw new Error(`vkCsv limb[${i}] out of u64 range: ${parts[i]}`);
+      }
+      dv.setBigUint64(i * 8, parts[i], true);
     }
+    return vkBytes;
+  }
+
+  _normalizeNowMs(nowMs) {
+    if (nowMs === null || nowMs === 0) return 0n;
+    if (typeof nowMs !== "number" || !Number.isFinite(nowMs) || nowMs < 0) {
+      throw new Error(`Invalid nowMs (${nowMs}): expected positive epoch ms, or explicit 0/null for offline replay`);
+    }
+    return BigInt(Math.trunc(nowMs));
+  }
+
+  verifyCert(certBytes, tailBytes, queryHeight = 1823986, vkCsv = "", options = {}) {
+    this._ensureHealthy();
+    const vkBytes = this._parseVkCsv(vkCsv);
+    const allowCustom = Boolean(options?.unsafeAllowCustomVk);
+    const fn = allowCustom
+      ? this.exp.wasm_verify_light_cert_unsafe_custom_vk || this.exp.wasm_verify_light_cert
+      : this.exp.wasm_verify_light_cert;
     const tracked = [];
     try {
       const bCert = this._allocCopy(certBytes, tracked);
       const bTail = this._allocCopy(tailBytes, tracked);
       const bVk = this._allocCopy(vkBytes, tracked);
       const t0 = performance.now();
-      const rc = this.exp.wasm_verify_light_cert(
-        bCert.ptr,
-        bCert.len,
-        bTail.ptr,
-        bTail.len,
-        queryHeight,
-        bVk.ptr,
-        bVk.len
-      );
+      const rc = fn(bCert.ptr, bCert.len, bTail.ptr, bTail.len, queryHeight, bVk.ptr, bVk.len);
       const elapsedMs = performance.now() - t0;
       const rawOut = this._readOutput();
       if (rc !== 0) throw new Error(rawOut);
@@ -655,8 +813,13 @@ export class NiPoPoWV2Wasm {
     }
   }
 
-  extendTail(checkpointJson, extU32leBytes, nowMs = 0) {
+  verifyCertUnsafeCustomVk(certBytes, tailBytes, queryHeight = 1823986, vkCsv = "") {
+    return this.verifyCert(certBytes, tailBytes, queryHeight, vkCsv, { unsafeAllowCustomVk: true });
+  }
+
+  extendTail(checkpointJson, extU32leBytes, nowMs = Date.now()) {
     this._ensureHealthy();
+    const clockBig = this._normalizeNowMs(nowMs);
     const tracked = [];
     try {
       const bCkpt = this._allocCopy(textEnc.encode(checkpointJson), tracked);
@@ -669,9 +832,53 @@ export class NiPoPoWV2Wasm {
               bCkpt.len,
               bExt.ptr,
               bExt.len,
-              BigInt(Math.max(0, Math.trunc(nowMs || 0)))
+              clockBig
             )
           : this.exp.wasm_extend_tail(bCkpt.ptr, bCkpt.len, bExt.ptr, bExt.len);
+      const elapsedMs = performance.now() - t0;
+      const rawOut = this._readOutput();
+      if (rc !== 0) throw new Error(rawOut);
+      return { ...JSON.parse(rawOut), elapsedMs };
+    } catch (e) {
+      if (e instanceof WebAssembly.RuntimeError) this._poisoned = true;
+      throw e;
+    } finally {
+      this._freeAll(tracked);
+    }
+  }
+
+  initSyncState(checkpointJson) {
+    this._ensureHealthy();
+    const tracked = [];
+    try {
+      const bCkpt = this._allocCopy(textEnc.encode(checkpointJson), tracked);
+      const rc = this.exp.wasm_init_sync_state(bCkpt.ptr, bCkpt.len);
+      const rawOut = this._readOutput();
+      if (rc !== 0) throw new Error(rawOut);
+      return rawOut;
+    } catch (e) {
+      if (e instanceof WebAssembly.RuntimeError) this._poisoned = true;
+      throw e;
+    } finally {
+      this._freeAll(tracked);
+    }
+  }
+
+  advanceOrReorg(syncStateJson, extU32leBytes, nowMs = Date.now()) {
+    this._ensureHealthy();
+    const clockBig = this._normalizeNowMs(nowMs);
+    const tracked = [];
+    try {
+      const bSync = this._allocCopy(textEnc.encode(syncStateJson), tracked);
+      const bExt = this._allocCopy(extU32leBytes, tracked);
+      const t0 = performance.now();
+      const rc = this.exp.wasm_advance_or_reorg_at_time(
+        bSync.ptr,
+        bSync.len,
+        bExt.ptr,
+        bExt.len,
+        clockBig
+      );
       const elapsedMs = performance.now() - t0;
       const rawOut = this._readOutput();
       if (rc !== 0) throw new Error(rawOut);

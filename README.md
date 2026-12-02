@@ -2,9 +2,10 @@
 
 **128-Bit Analytical Sampling & Incremental Transparent STARK Certification of Ergo Header History**
 
-A. Shannon · 28 November 2026 · MIT OR Apache-2.0
+A. Shannon · 02 December 2026 · MIT OR Apache-2.0
 
 [![CI](https://github.com/a-shannon/ergo-nipopow-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/a-shannon/ergo-nipopow-v2/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@ergo-nipopow-v2/light-wasm)](https://www.npmjs.com/package/@ergo-nipopow-v2/light-wasm)
 [![Live Browser WASM Demo](https://img.shields.io/badge/Live%20Demo-Browser%20WASM%20Light%20Client-ff5e18)](https://a-shannon.github.io/ergo-nipopow-v2/)
 
 ---
@@ -17,6 +18,15 @@ All **1,827,840 canonical Ergo mainnet headers** (tip `20ed709e5e9ba0d40fa941b2d
 
 - **Proof A — ZisK `v1.4.0-alpha`** (`RV64IMA`, `Goldilocks^3`, 256-bit `BLAKE3`, DEEP-ALI + **STIR `--minimal`**): **`245.96 KiB` (`251,864 B`)**, verified on pure CPU in **`2 ms`**. Full 7-year genesis-to-STIR run completed in **`27 min 03 s`** on `2× RTX 5090`. All 3 recursive guest ROM roots (`leaf-segment`, `agg-l1`, `agg-root`) reproduce bit-for-bit from source via `scripts/verify_reproducible_vks.sh` and `docker/reproducible-zisk-vks.Dockerfile`.
 - **Proof B — OpenVM `v2.1.0`** (`RV32IM`, `BabyBear^4`, `Poseidon2`, **SWIRL/WHIR**, zkSecurity audited & partially Lean-verified [RV32IM/memory/SHA-2 circuits], **100-bit proven RBR security** via OpenVM `v2.1.0` default `*_with_100_bits_security` parameters as independent defense-in-depth alongside 128-bit ZisK): **`533.5 KiB` (`546,289 B`)**. Full verification of BOTH halves runs in `host-aggregator verify-cert`; the lightweight `wasm32` verifier (`ergo-nipopow-v2-light`) verifies the ZisK STIR half only and explicitly reports `openvm_half_verified = false`.
+
+### What's New in `v0.4.4` (3-Model Collaborative Audit Hardening — Zero VK Changes)
+
+Following a second independent blind 3-model audit (Gemini 4 Neon, Claude Fable 5.2, ChatGPT `gpt-6-sol` Daybreak Blue; `0 CRITICAL`, `crates/ergo-nipopow-v2-core/src/` untouched so all `v0.4.0` reproducible VKs remain 100% identical):
+
+- **Panic-Free Pure-Rust AVL+ Verifier (`avl_verify.rs`) & Intra-Block `dataInputs` Consensus Exactness:** Replaced `ergo_avltree_rust 0.1.1` with a zero-`unwrap`, zero-panic, bounds-checked Scorex `SafeBatchAvlVerifier` (immune to malformed-proof / direction-exhaustion crashes on native and `wasm32`) and aligned `Operation::Lookup` with Ergo reference consensus (`StateChanges.scala` / `DigestState.scala` / `UtxoStateSpecification.scala`): external `dataInputs` require `Some(_)`, while intra-block `dataInputs` referencing outputs created in the same block validly permit `None`.
+- **Stateless 128-Bit Exact-Tail Maturity Guard + `8,192`-Header Window + 128-Block Rollback Fork Choice:** `verify_checkpoint_block_state` now computes and exposes **both** `confirmed_k0` (`>= 64` Ergo PoW confirmations under honest fork choice) and `mature_exact_tail` (full stateless `eq. (27)` cumulative work guard `~3,854` blocks, with `MAX_HEADER_CHAIN_LEN` raised to `8,192`). Added `LightSyncState` (`initSyncState` / `advanceOrReorg`) for bounded 128-block heaviest-work reorg handling and optional freshness checks on `compare-certs`.
+- **Bounded Streaming Catch-Up & Hardened Default Guards:** Added `syncCheckpointChunked` (`<= 2,048` headers/chunk verified and discarded iteratively — eliminates browser OOM on `0 = full catch-up`), enabled `+20 min` clock drift by default in `NiPoPoWV2Wasm.extendTail` (`nowMs = Date.now()`), pinned the ZisK STIR stage (`saved.proof.compressed == true`), gated custom VK overrides behind explicit `unsafe` APIs (`--unsafe-override-vk` / `verifyCertUnsafeCustomVk`), enforced 64-hex `tx.id` validation + empty `expected_tx_id` rejection + strict UI `txId` handling, fixed `decompress_if_gzip_bounded` raw-vs-gzip cap ordering, bounded all native CLI `fs::read` calls, and encoded `ziskRootVk` as JSON decimal strings in `EIP-0054`.
+- **Supply-Chain & Workflow Hardening:** Published `@ergo-nipopow-v2/light-wasm` with bundled `.wasm` and Sigstore `--provenance`, SHA-pinned all GitHub Actions and Rust `1.100.1` toolchain across CI/Pages/npm workflows, enforced `--locked` in CI, and pinned `v0.4.0` artifact SHA-256 digests directly in workflows.
 
 ### What's New in `v0.4.3` (Multi-Model Security & Consensus Hardening — Zero VK Changes)
 
@@ -119,13 +129,13 @@ Mainnet 128-bit certificate bundles (raw + `.gz`, VKs, L1 renewal archive, and `
 ## Quickstart: Verify on Your Own CPU or Live Inside V8 WebAssembly
 
 ```bash
-# 1. Run all 14 workspace tests (core consensus, adversarial negatives, multi-peer fork selection,
-#    mainnet 1,823,986 & live post-STARK 1,827,976 AVL+ ADProofs, Tx Merkle, and extend-tail)
-cargo test --release
+# 1. Run all 18 workspace tests (core consensus, adversarial negatives, multi-peer fork selection,
+#    panic-free AVL+ ADProofs, intra-block dataInputs, exact-tail maturity, rollback ring, and extend-tail)
+cargo test --locked --release
 
 # 2. Build the executable wasm32-unknown-unknown cdylib (zero prover SDK, zero JS imports)
 rustup target add wasm32-unknown-unknown
-cargo build -p ergo-nipopow-v2-light --no-default-features --target wasm32-unknown-unknown --release
+cargo build --locked -p ergo-nipopow-v2-light --no-default-features --target wasm32-unknown-unknown --release
 
 # 3. Re-verify exact rational 128-bit bounds (zero floating point)
 python3 scripts/certify_profiles.py
@@ -141,15 +151,16 @@ node wasm/verify_v8.mjs \
   crates/ergo-nipopow-v2-light/testdata/extension_1827841_1827976.u32le \
   crates/ergo-nipopow-v2-light/testdata/mainnet_1827976_live_state_proof.json
 
-cargo run -p ergo-nipopow-v2-light --release -- verify-cert \
+cargo run --locked -p ergo-nipopow-v2-light --release -- verify-cert \
   --cert-bin release-assets/ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin.gz \
   --headers-u32le release-assets/tail-1819645-1827840.u32le.gz \
   --save-checkpoint ckpt-1827840.json
 
-cargo run -p ergo-nipopow-v2-light --release -- verify-live-state-proof \
+cargo run --locked -p ergo-nipopow-v2-light --release -- verify-live-state-proof \
   --checkpoint-in ckpt-1827840.json \
   --new-headers-u32le crates/ergo-nipopow-v2-light/testdata/extension_1827841_1827976.u32le \
-  --state-fixture-json crates/ergo-nipopow-v2-light/testdata/mainnet_1827976_live_state_proof.json
+  --state-fixture-json crates/ergo-nipopow-v2-light/testdata/mainnet_1827976_live_state_proof.json \
+  --allow-unconfirmed --ignore-clock
 
 # 5. Full Dual-Proof cold CPU verification (verifies BOTH ZisK STIR & OpenVM SWIRL/WHIR + dual tamper suite)
 cargo run --manifest-path host-aggregator/Cargo.toml --release --no-default-features -- verify-cert \
@@ -167,24 +178,25 @@ bash scripts/verify_reproducible_vks.sh
 ## Repository Layout
 
 - `crates/ergo-nipopow-v2-core/` — `no_std` consensus header verification, append-only SHA-256 MMR, associative monoid, `V2Production128` profile, native Autolykos v1/v2 audit, `LightCheckpoint` & exact-tail verifier (with PR #1 tip-binding), Scorex Tx Merkle proofs, and adversarial negative tests.
-- `crates/ergo-nipopow-v2-light/` — Minimal standalone zero-prover-SDK light-client verifier (native CPU + executable `wasm32-unknown-unknown` `cdylib`), transparent pure-Rust gzip transport, `extend-tail`, live post-STARK Ergo AVL+ `ADProofs` (`ergo_avltree_rust`) + Tx Merkle verification, and untrusted multi-peer fork selection (`compare-certs`).
+- `crates/ergo-nipopow-v2-light/` — Minimal standalone zero-prover-SDK light-client verifier (native CPU + executable `wasm32-unknown-unknown` `cdylib`), transparent pure-Rust gzip transport, `extend-tail`, 128-block rollback `LightSyncState`, pure-Rust panic-free `SafeBatchAvlVerifier` (`avl_verify.rs`) + Tx Merkle verification, exact-tail maturity guard, and untrusted multi-peer fork selection (`compare-certs`).
+- `packages/light-wasm/` — Published zero-dependency ESM/TypeScript npm package (`@ergo-nipopow-v2/light-wasm`) bundling `ergo_nipopow_v2_light.wasm` with Sigstore `--provenance`.
 - `wasm/verify_v8.mjs` — Zero-dependency Node.js V8 WebAssembly verifier runner & benchmark (executed live in CI).
-- `web/` — Zero-backend, zero-npm browser WebAssembly light client (`index.html`, `nipopow-v2.js`, `worker.js`) with live plain-header `extend-tail` syncing against public Ergo nodes.
-- `docs/EIP-NIPOPOW-V2-TRANSPORT.md` — Draft specification for opt-in read-only Ergo node REST/P2P serving of NiPoPoW V2 bundles.
-- `docker/reproducible-zisk-vks.Dockerfile` — Pinned Ubuntu 24.04 + ZisK `v1.4.0-alpha` container for bit-for-bit VK reproduction.
+- `web/` — Zero-backend, zero-npm browser WebAssembly light client (`index.html`, `nipopow-v2.js`, `worker.js`) with bounded chunked live plain-header syncing against public Ergo nodes.
+- `docs/EIP-NIPOPOW-V2-TRANSPORT.md` — Draft specification (`EIP-0054`, `ergoplatform/eips#111`) for opt-in read-only Ergo node REST serving of NiPoPoW V2 bundles.
+- `docker/reproducible-zisk-vks.Dockerfile` — Pinned Ubuntu 24.04 + ZisK `v1.4.0-alpha` container for bit-for-bit ZisK VK reproduction.
 - `crates/ergo-nipopow-v2-cli/` — Mainnet header verifier (`verify-mainnet`), bootstrap splitter, and ZisK/OpenVM input exporters.
 - `guests-zisk/` — Pinned ZisK `v1.4.0-alpha` RV64IMA recursive guests (`leaf-segment`, `agg-l1`, `agg-root`) with committed `Cargo.lock` files.
 - `guests/` — Pinned OpenVM `v2.1.0` RV32IM recursive guests (`leaf-segment`, `agg-l1`, `agg-root`) with committed `Cargo.lock` files.
 - `host-aggregator/` — Depth-2 recursive aggregator (with automatic `--remap-path-prefix`), Dual-Proof assembler, and zero-CUDA CPU Dual-Proof verifier.
-- `scripts/certify_profiles.py` — Pure exact-rational 128-bit parameter certification script.
+- `scripts/certify_profiles.py` — Pure exact-rational 128-bit analytical parameter certification script.
 - `scripts/verify_reproducible_vks.sh` — Deterministic `--remap-path-prefix` ELF & VK reproducibility verifier (reproduces all 3 live `v0.4.0` ZisK ROM roots + OpenVM leaf `.vmexe` bit-for-bit).
-- `scripts/renew_zisk_cpu.sh` — Permissionless CPU-only (zero GPU) incremental renewal reusing the 14 frozen L1 prefix proofs.
+- `scripts/renew_zisk_cpu.sh` — Permissionless CPU-only (zero GPU) incremental renewal reusing the 14 frozen L1 prefix proofs inside the 17-proof L1 archive.
 - `scripts/run_zisk_mainnet128_dual_gpu.sh` — Reproducible multi-GPU ZisK `v1.4.0-alpha` full-mainnet prover script.
 - [`WHITEPAPER-V2.md`](WHITEPAPER-V2.md) — Complete technical specification, mathematical bounds, benchmarks, and commitments.
 
 ## Status, Reproducibility & Security Notice
 
 This repository is an open-source reference implementation published for independent verification, peer review, and Ergo ecosystem integration:
-- `ergo-nipopow-v2-core`, `ergo-nipopow-v2-light`, and the pinned guest binaries have not yet undergone an independent external security audit, and ZisK `v1.4.0-alpha` external audits are ongoing (mitigated by heterogeneous dual-proving with audited OpenVM `v2.1.0`).
-- **100% Build Reproducibility (`v0.4.0`):** Every verifying key and program commitment pinned in the live `v0.4.0` mainnet Dual-Proof snapshot is built from committed source and `Cargo.lock` files with `--remap-path-prefix` (zero host paths across all 6 guest ELFs). Anyone can reproduce all 3 ZisK ROM roots and the OpenVM leaf `.vmexe` bit-for-bit on any x86_64 Linux host or via `docker/reproducible-zisk-vks.Dockerfile`.
-- Ergo node P2P/REST serving is not yet integrated.
+- `ergo-nipopow-v2-core`, `ergo-nipopow-v2-light`, and the pinned guest binaries have not yet undergone an independent external human security audit, and ZisK `v1.4.0-alpha` external audits are ongoing (mitigated by heterogeneous dual-proving with audited OpenVM `v2.1.0`).
+- **Build Reproducibility (`v0.4.0`):** All 6 guest ELFs are built from committed source and `Cargo.lock` files with `--remap-path-prefix` (zero host paths). `scripts/verify_reproducible_vks.sh` and `docker/reproducible-zisk-vks.Dockerfile` reproduce all 3 ZisK ROM roots and the OpenVM `leaf-segment` `.vmexe` bit-for-bit on x86_64 Linux *(scripted reproduction of OpenVM recursive `agg-l1`/`agg-root` commitments and `root-agg.vk`/`root-baseline.json` is future work)*.
+- Ergo node REST/P2P serving (`EIP-0054`) is not yet integrated in `ergoplatform/ergo`.

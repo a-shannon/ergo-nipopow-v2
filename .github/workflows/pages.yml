@@ -25,20 +25,21 @@ jobs:
   build-pages:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
+          toolchain: "1.100.1"
           targets: wasm32-unknown-unknown
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Build wasm32-unknown-unknown verifier (locked, zero JS imports)
         run: |
           cargo build --locked -p ergo-nipopow-v2-light --no-default-features --target wasm32-unknown-unknown --release
           ls -lh target/wasm32-unknown-unknown/release/ergo_nipopow_v2_light.wasm
 
-      - name: Assemble static _site with exact SHA-256 verified v0.4.0 .gz release assets (same-origin)
+      - name: Assemble static _site with hard-pinned v0.4.0 .gz release assets & verify live in V8
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -50,14 +51,22 @@ jobs:
           cp crates/ergo-nipopow-v2-light/testdata/mainnet_1827976_live_state_proof.json _site/assets/
           gh release download v0.4.0 -R "a-shannon/ergo-nipopow-v2" -D _site/assets \
             -p "ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin.gz" \
-            -p "tail-1819645-1827840.u32le.gz" \
-            -p "SHA256SUMS.txt"
-          (cd _site/assets && grep -E '  (ergo-mainnet-1827840-prod128-zisk-stir\.npv2\.bin\.gz|tail-1819645-1827840\.u32le\.gz)$' SHA256SUMS.txt | sha256sum -c -)
+            -p "tail-1819645-1827840.u32le.gz"
+          cat <<'EOF' | (cd _site/assets && sha256sum -c -)
+          22aa9e474bda16c32acdd8a0d5cde0c273d85892af078f01f63a88f047ecca2b  ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin.gz
+          753ed8a27a9e4dfbcd262e2eb8c0f75b453e704fb745f31e2dbdeaed9edd40e2  tail-1819645-1827840.u32le.gz
+          EOF
+          node wasm/verify_v8.mjs \
+            _site/assets/ergo_nipopow_v2_light.wasm \
+            _site/assets/ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin.gz \
+            _site/assets/tail-1819645-1827840.u32le.gz \
+            _site/assets/extension_1827841_1827976.u32le \
+            _site/assets/mainnet_1827976_live_state_proof.json
           ls -lh _site _site/assets
 
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: "_site"
 
@@ -70,4 +79,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

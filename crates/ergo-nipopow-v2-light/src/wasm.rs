@@ -16,9 +16,9 @@ use ergo_nipopow_v2_core::state_proof::ErgoTxMerkleProof;
 use ergo_nipopow_v2_core::tail::LightCheckpoint;
 
 use crate::{
-    extend_light_checkpoint_bytes_at_time, verify_block_ad_proofs_with_lookups,
-    verify_checkpoint_block_state, verify_light_certificate, verify_tx_inclusion,
-    MAX_EXTENSION_RAW_BYTES, MAX_JSON_INPUT_BYTES, PINNED_ZISK_ROOT_VK_PROD128,
+    extend_light_checkpoint_bytes_at_time, verify_block_ad_proofs_consensus,
+    verify_checkpoint_block_state_full, verify_light_certificate, verify_tx_inclusion,
+    LightSyncState, MAX_EXTENSION_RAW_BYTES, MAX_JSON_INPUT_BYTES, PINNED_ZISK_ROOT_VK_PROD128,
     PROD128_MIN_CONFIRMATIONS,
 };
 
@@ -105,9 +105,19 @@ struct WasmLiveFixture {
     ad_proofs_hex: String,
     #[serde(default)]
     lookup_box_ids: Vec<String>,
+    #[serde(default)]
+    intra_block_output_ids: Vec<String>,
     spent_box_ids: Vec<String>,
     created_boxes: Vec<WasmCreatedBox>,
     merkle_tx_proof: WasmMerkleProof,
+    #[serde(default)]
+    expected_tx_id: Option<String>,
+    #[serde(default)]
+    min_confirmations: Option<u32>,
+    #[serde(default)]
+    allow_unconfirmed: bool,
+    #[serde(default)]
+    now_ms: Option<i64>,
 }
 
 #[derive(serde::Serialize)]
@@ -115,6 +125,7 @@ struct WasmColdOutput {
     profile: String,
     backend: String,
     verified_proof: String,
+    vk_pinned: bool,
     dual_openvm_present: bool,
     openvm_half_verified: bool,
     query_height: u32,
@@ -136,13 +147,32 @@ struct WasmExtendOutput {
 }
 
 #[derive(serde::Serialize)]
+struct WasmSyncOutput {
+    headers_verified: usize,
+    prev_tip_height: u32,
+    tip_height: u32,
+    tip_id: String,
+    tip_state_root: String,
+    total_work: String,
+    reorg_adopted: bool,
+    reorg_depth: u32,
+    checkpoint_json: String,
+    sync_state_json: String,
+}
+
+#[derive(serde::Serialize)]
 struct WasmLiveStateOutput {
     live_height: u32,
     tip_height: u32,
+    confirmations: u32,
+    confirmed_k0: bool,
+    unconfirmed_warning: bool,
     prev_state_root: String,
     next_state_root: String,
     ad_bytes: usize,
     lookup_count: usize,
+    existing_lookup_count: usize,
+    intra_block_lookup_count: usize,
     spent_count: usize,
     created_count: usize,
     tx_merkle_verified: bool,
@@ -154,6 +184,8 @@ struct WasmCheckpointBlockInput {
     ad_proofs_hex: String,
     #[serde(default)]
     lookup_box_ids: Vec<String>,
+    #[serde(default)]
+    intra_block_output_ids: Vec<String>,
     spent_box_ids: Vec<String>,
     created_boxes: Vec<WasmCreatedBox>,
     merkle_tx_proof: Option<WasmMerkleProof>,
@@ -161,6 +193,8 @@ struct WasmCheckpointBlockInput {
     expected_tx_id: Option<String>,
     #[serde(default)]
     min_confirmations: Option<u32>,
+    #[serde(default)]
+    require_exact_tail_maturity: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -170,11 +204,16 @@ struct WasmCheckpointBlockOutput {
     tip_height: u32,
     confirmations: u32,
     confirmed_k0: bool,
+    mature_exact_tail: bool,
+    post_k0_work: String,
+    required_exact_tail_work: String,
     header_chain_len: usize,
     prev_state_root: String,
     next_state_root: String,
     ad_bytes: usize,
     lookup_count: usize,
+    existing_lookup_count: usize,
+    intra_block_lookup_count: usize,
     spent_count: usize,
     created_count: usize,
     tx_merkle_verified: bool,
@@ -188,10 +227,17 @@ fn hex32(s: &str) -> Result<[u8; 32], String> {
         .map_err(|_| "expected 32-byte hex".to_string())
 }
 
-/// Cold-verify a raw or gzip-compressed `V2Production128` certificate + exact tail inside WASM.
-/// Verifies the 128-bit ZisK STIR half only (`openvm_half_verified: false`).
-#[no_mangle]
-pub unsafe extern "C" fn wasm_verify_light_cert(
+fn parse_expected_tx_id(opt: &Option<String>) -> Result<Option<[u8; 32]>, String> {
+    match opt {
+        Some(s) if s.is_empty() => {
+            Err("expected_tx_id cannot be empty; omit or pass null".into())
+        }
+        Some(s) => hex32(s).map(Some).map_err(|e| format!("expected_tx_id: {e}")),
+        None => Ok(None),
+    }
+}
+
+unsafe fn verify_light_cert_impl(
     cert_ptr: *const u8,
     cert_len: usize,
     tail_ptr: *const u8,
@@ -199,6 +245,7 @@ pub unsafe extern "C" fn wasm_verify_light_cert(
     query_height: u32,
     vk_ptr: *const u8,
     vk_len: usize,
+    allow_custom_vk: bool,
 ) -> i32 {
     let cert_bytes = match slice_from_raw_bounded(cert_ptr, cert_len, MAX_EXTENSION_RAW_BYTES) {
         Ok(b) => b,
@@ -215,12 +262,18 @@ pub unsafe extern "C" fn wasm_verify_light_cert(
             Ok(v) => v,
             Err(e) => return set_err(e),
         };
-        [
+        let parsed = [
             u64::from_le_bytes(b[0..8].try_into().unwrap()),
             u64::from_le_bytes(b[8..16].try_into().unwrap()),
             u64::from_le_bytes(b[16..24].try_into().unwrap()),
             u64::from_le_bytes(b[24..32].try_into().unwrap()),
-        ]
+        ];
+        if parsed != PINNED_ZISK_ROOT_VK_PROD128 && !allow_custom_vk {
+            return set_err(
+                "custom ZisK root VK rejected by pinned entrypoint; use wasm_verify_light_cert_unsafe_custom_vk only for testing",
+            );
+        }
+        parsed
     } else {
         return set_err("vk_len must be 0 or 32 bytes");
     };
@@ -241,6 +294,7 @@ pub unsafe extern "C" fn wasm_verify_light_cert(
         profile: format!("{:?}", res.profile),
         backend: format!("{:?}", res.backend),
         verified_proof: res.verified_proof.to_string(),
+        vk_pinned: res.vk_pinned,
         dual_openvm_present: res.dual_openvm_half_present,
         openvm_half_verified: res.openvm_half_verified,
         query_height: res.tail.query_height,
@@ -259,9 +313,59 @@ pub unsafe extern "C" fn wasm_verify_light_cert(
     }
 }
 
+/// Cold-verify a raw or gzip-compressed `V2Production128` certificate + exact tail inside WASM,
+/// enforcing the compile-time pinned `v0.4.0` ZisK STIR root VK fail-closed.
+/// Verifies the 128-bit ZisK STIR half only (`openvm_half_verified: false`).
+#[no_mangle]
+pub unsafe extern "C" fn wasm_verify_light_cert(
+    cert_ptr: *const u8,
+    cert_len: usize,
+    tail_ptr: *const u8,
+    tail_len: usize,
+    query_height: u32,
+    vk_ptr: *const u8,
+    vk_len: usize,
+) -> i32 {
+    verify_light_cert_impl(
+        cert_ptr,
+        cert_len,
+        tail_ptr,
+        tail_len,
+        query_height,
+        vk_ptr,
+        vk_len,
+        false,
+    )
+}
+
+/// Explicit testing/override entrypoint permitting a caller-supplied 32-byte ZisK root VK
+/// (`vk_pinned: false` when distinct from `PINNED_ZISK_ROOT_VK_PROD128`).
+#[no_mangle]
+pub unsafe extern "C" fn wasm_verify_light_cert_unsafe_custom_vk(
+    cert_ptr: *const u8,
+    cert_len: usize,
+    tail_ptr: *const u8,
+    tail_len: usize,
+    query_height: u32,
+    vk_ptr: *const u8,
+    vk_len: usize,
+) -> i32 {
+    verify_light_cert_impl(
+        cert_ptr,
+        cert_len,
+        tail_ptr,
+        tail_len,
+        query_height,
+        vk_ptr,
+        vk_len,
+        true,
+    )
+}
+
 /// Extend a JSON `LightCheckpoint` with plain raw/gzip Ergo headers (zero STARK),
-/// enforcing strict `V2Production128` profile admission and optional future timestamp drift
-/// (`<= now_ms + 20 min` when `now_ms > 0`).
+/// enforcing strict `V2Production128` profile admission and future timestamp drift
+/// (`<= now_ms + 20 min` when `now_ms > 0`; pass `0` only for explicit offline replay;
+/// negative `now_ms` is rejected fail-closed).
 #[no_mangle]
 pub unsafe extern "C" fn wasm_extend_tail_at_time(
     ckpt_ptr: *const u8,
@@ -270,6 +374,11 @@ pub unsafe extern "C" fn wasm_extend_tail_at_time(
     ext_len: usize,
     now_ms: i64,
 ) -> i32 {
+    if now_ms < 0 {
+        return set_err(
+            "now_ms cannot be negative (pass positive epoch ms, or 0 only to opt out of clock drift for offline replay)",
+        );
+    }
     let ckpt_bytes = match slice_from_raw_bounded(ckpt_ptr, ckpt_len, MAX_JSON_INPUT_BYTES) {
         Ok(b) => b,
         Err(e) => return set_err(e),
@@ -308,8 +417,7 @@ pub unsafe extern "C" fn wasm_extend_tail_at_time(
     }
 }
 
-/// Extend a JSON `LightCheckpoint` with plain raw/gzip Ergo headers (zero STARK, no wall-clock check).
-/// Still enforces strict `V2Production128` profile admission fail-closed.
+/// Offline-replay wrapper without wall-clock drift check (live callers should use `wasm_extend_tail_at_time`).
 #[no_mangle]
 pub unsafe extern "C" fn wasm_extend_tail(
     ckpt_ptr: *const u8,
@@ -320,9 +428,93 @@ pub unsafe extern "C" fn wasm_extend_tail(
     wasm_extend_tail_at_time(ckpt_ptr, ckpt_len, ext_ptr, ext_len, 0)
 }
 
-/// End-to-end post-STARK state proof verification inside WASM:
-/// extends `V2Production128` `LightCheckpoint` with plain headers, locates `prev_height` & `height`,
-/// verifies real Ergo AVL+ `ADProofs` state transition and Scorex Tx Merkle proof.
+/// Initialize a bounded-rollback `LightSyncState` JSON from a verified `V2Production128` `LightCheckpoint`.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_init_sync_state(ckpt_ptr: *const u8, ckpt_len: usize) -> i32 {
+    let ckpt_bytes = match slice_from_raw_bounded(ckpt_ptr, ckpt_len, MAX_JSON_INPUT_BYTES) {
+        Ok(b) => b,
+        Err(e) => return set_err(e),
+    };
+    let ckpt: LightCheckpoint = match serde_json::from_slice(ckpt_bytes) {
+        Ok(c) => c,
+        Err(e) => return set_err(format!("checkpoint json: {e}")),
+    };
+    let sync = match LightSyncState::from_checkpoint(ckpt) {
+        Ok(s) => s,
+        Err(e) => return set_err(e.to_string()),
+    };
+    match serde_json::to_vec(&sync) {
+        Ok(v) => {
+            set_output(v);
+            0
+        }
+        Err(e) => set_err(e.to_string()),
+    }
+}
+
+/// Advance or reorg a `LightSyncState` against a candidate `.u32le` header batch using
+/// heaviest-total-work fork choice within the 128-block bounded rollback window.
+#[no_mangle]
+pub unsafe extern "C" fn wasm_advance_or_reorg_at_time(
+    sync_ptr: *const u8,
+    sync_len: usize,
+    ext_ptr: *const u8,
+    ext_len: usize,
+    now_ms: i64,
+) -> i32 {
+    if now_ms < 0 {
+        return set_err("now_ms cannot be negative");
+    }
+    let sync_bytes = match slice_from_raw_bounded(sync_ptr, sync_len, MAX_JSON_INPUT_BYTES) {
+        Ok(b) => b,
+        Err(e) => return set_err(e),
+    };
+    let ext_bytes = match slice_from_raw_bounded(ext_ptr, ext_len, MAX_EXTENSION_RAW_BYTES) {
+        Ok(b) => b,
+        Err(e) => return set_err(e),
+    };
+    let mut sync: LightSyncState = match serde_json::from_slice(sync_bytes) {
+        Ok(s) => s,
+        Err(e) => return set_err(format!("sync state json: {e}")),
+    };
+    let clock = if now_ms > 0 { Some(now_ms) } else { None };
+    let step = match sync.advance_or_reorg(ext_bytes, clock) {
+        Ok(v) => v,
+        Err(e) => return set_err(e.to_string()),
+    };
+    let checkpoint_json = match serde_json::to_string(&sync.active) {
+        Ok(s) => s,
+        Err(e) => return set_err(e.to_string()),
+    };
+    let sync_state_json = match serde_json::to_string(&sync) {
+        Ok(s) => s,
+        Err(e) => return set_err(e.to_string()),
+    };
+    let out = WasmSyncOutput {
+        headers_verified: step.headers_verified,
+        prev_tip_height: step.prev_tip_height,
+        tip_height: step.tip_height,
+        tip_id: hex::encode(step.tip_id),
+        tip_state_root: hex::encode(step.tip_state_root),
+        total_work: step.total_work.to_string(),
+        reorg_adopted: step.reorg_adopted,
+        reorg_depth: step.reorg_depth,
+        checkpoint_json,
+        sync_state_json,
+    };
+    match serde_json::to_vec(&out) {
+        Ok(v) => {
+            set_output(v);
+            0
+        }
+        Err(e) => set_err(e.to_string()),
+    }
+}
+
+/// Post-STARK extension + fixture state-proof verification inside WASM.
+/// Enforces `k_0 = 64` confirmation depth by default unless `allow_unconfirmed: true`
+/// (or explicit `min_confirmations`) is set in the fixture JSON, and reports
+/// `confirmations`, `confirmed_k0`, and `unconfirmed_warning` explicitly.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_verify_live_state_proof(
     ckpt_ptr: *const u8,
@@ -353,7 +545,12 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
         Ok(f) => f,
         Err(e) => return set_err(format!("fixture json: {e}")),
     };
-    let (next, hdrs) = match extend_light_checkpoint_bytes_at_time(&ckpt, ext_bytes, None) {
+    let clock = match fix.now_ms {
+        Some(v) if v < 0 => return set_err("fixture now_ms cannot be negative"),
+        Some(v) if v > 0 => Some(v),
+        _ => None,
+    };
+    let (next, hdrs) = match extend_light_checkpoint_bytes_at_time(&ckpt, ext_bytes, clock) {
         Ok(v) => v,
         Err(e) => return set_err(e.to_string()),
     };
@@ -366,6 +563,18 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
         Some(h) => h,
         None => return set_err(format!("height {} not found in extension", fix.height)),
     };
+    let confirmations = next.tip_height.saturating_sub(curr_hdr.height);
+    let required_conf = if fix.allow_unconfirmed {
+        0
+    } else {
+        fix.min_confirmations.unwrap_or(PROD128_MIN_CONFIRMATIONS)
+    };
+    if confirmations < required_conf {
+        return set_err(format!(
+            "live state fixture block {} has only {} confirmations below tip {} (required >= {}; set allow_unconfirmed: true only for explicit unconfirmed inspection)",
+            curr_hdr.height, confirmations, next.tip_height, required_conf
+        ));
+    }
 
     let ad_bytes = match hex::decode(&fix.ad_proofs_hex) {
         Ok(b) => b,
@@ -375,6 +584,13 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
     for s in &fix.lookup_box_ids {
         match hex32(s) {
             Ok(id) => lookups.push(id),
+            Err(e) => return set_err(e),
+        }
+    }
+    let mut intra_outputs = Vec::with_capacity(fix.intra_block_output_ids.len());
+    for s in &fix.intra_block_output_ids {
+        match hex32(s) {
+            Ok(id) => intra_outputs.push(id),
             Err(e) => return set_err(e),
         }
     }
@@ -398,16 +614,35 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
         created.push((id, raw));
     }
 
-    let new_root =
-        match verify_block_ad_proofs_with_lookups(prev_hdr, curr_hdr, &ad_bytes, &lookups, &spent, &created) {
-            Ok(r) => r,
-            Err(e) => return set_err(e.to_string()),
-        };
+    let ad_res = match verify_block_ad_proofs_consensus(
+        prev_hdr,
+        curr_hdr,
+        &ad_bytes,
+        &lookups,
+        &intra_outputs,
+        &spent,
+        &created,
+    ) {
+        Ok(r) => r,
+        Err(e) => return set_err(e.to_string()),
+    };
 
     let leaf_data = match hex32(&fix.merkle_tx_proof.leaf_data) {
         Ok(v) => v,
         Err(e) => return set_err(e),
     };
+    if let Some(exp) = match parse_expected_tx_id(&fix.expected_tx_id) {
+        Ok(v) => v,
+        Err(e) => return set_err(e),
+    } {
+        if leaf_data != exp {
+            return set_err(format!(
+                "merkle proof leafData {} does not match requested expected_tx_id {}",
+                hex::encode(leaf_data),
+                hex::encode(exp)
+            ));
+        }
+    }
     let mut levels = Vec::with_capacity(fix.merkle_tx_proof.levels.len());
     for (h, side) in &fix.merkle_tx_proof.levels {
         match hex32(h) {
@@ -423,10 +658,15 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
     let out = WasmLiveStateOutput {
         live_height: fix.height,
         tip_height: next.tip_height,
+        confirmations,
+        confirmed_k0: confirmations >= PROD128_MIN_CONFIRMATIONS,
+        unconfirmed_warning: confirmations < PROD128_MIN_CONFIRMATIONS,
         prev_state_root: hex::encode(prev_hdr.state_root),
-        next_state_root: hex::encode(new_root),
+        next_state_root: hex::encode(ad_res.next_state_root),
         ad_bytes: ad_bytes.len(),
         lookup_count: lookups.len(),
+        existing_lookup_count: ad_res.existing_lookup_count,
+        intra_block_lookup_count: ad_res.intra_block_lookup_count,
         spent_count: spent.len(),
         created_count: created.len(),
         tx_merkle_verified: true,
@@ -443,10 +683,13 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
 
 /// Verify a block `H <= checkpoint.tip_height` directly against a verified `V2Production128`
 /// `LightCheckpoint` inside WASM, enforcing:
-/// - descending raw header chain `[tip_height, ..., H, H - 1]` authenticated by `BLAKE2b-256`,
-/// - `confirmations >= min_confirmations` (defaults to `k_0 = 64` unless explicitly overridden),
-/// - `ADProofs` AVL+ state transition (`toLookup ++ toRemove ++ toAppend`, requiring `Some(_)` on lookups),
-/// - strict `expected_tx_id == leafData` binding when `expected_tx_id` is supplied.
+/// - descending raw header chain `[tip_height, ..., H, H - 1]` (up to 8,192 headers)
+///   authenticated by `BLAKE2b-256`,
+/// - `confirmations >= min_confirmations` (defaults to `k_0 = 64`) and full exact-tail maturity
+///   computation (`mature_exact_tail`, optionally enforced via `require_exact_tail_maturity`),
+/// - consensus-exact `ADProofs` AVL+ state transition (`toLookup ++ toRemove ++ toAppend`,
+///   allowing `None` only for declared intra-block `dataInputs` created in the same block),
+/// - strict `expected_tx_id == leafData` binding (rejecting empty string `""`).
 #[no_mangle]
 pub unsafe extern "C" fn wasm_verify_checkpoint_block_state(
     ckpt_ptr: *const u8,
@@ -488,6 +731,13 @@ pub unsafe extern "C" fn wasm_verify_checkpoint_block_state(
             Err(e) => return set_err(e),
         }
     }
+    let mut intra_outputs = Vec::with_capacity(inp.intra_block_output_ids.len());
+    for s in &inp.intra_block_output_ids {
+        match hex32(s) {
+            Ok(id) => intra_outputs.push(id),
+            Err(e) => return set_err(e),
+        }
+    }
     let mut spent = Vec::with_capacity(inp.spent_box_ids.len());
     for s in &inp.spent_box_ids {
         match hex32(s) {
@@ -524,25 +774,24 @@ pub unsafe extern "C" fn wasm_verify_checkpoint_block_state(
         }
         None => None,
     };
-    let expected_tx_id = match inp.expected_tx_id {
-        Some(ref s) if !s.is_empty() => match hex32(s) {
-            Ok(id) => Some(id),
-            Err(e) => return set_err(format!("expected_tx_id: {e}")),
-        },
-        _ => None,
+    let expected_tx_id = match parse_expected_tx_id(&inp.expected_tx_id) {
+        Ok(v) => v,
+        Err(e) => return set_err(e),
     };
     let min_confirmations = inp.min_confirmations.unwrap_or(PROD128_MIN_CONFIRMATIONS);
 
-    let res = match verify_checkpoint_block_state(
+    let res = match verify_checkpoint_block_state_full(
         &ckpt,
         chain_bytes,
         &ad_bytes,
         &lookups,
+        &intra_outputs,
         &spent,
         &created,
         tx_proof.as_ref(),
         expected_tx_id,
         min_confirmations,
+        inp.require_exact_tail_maturity,
     ) {
         Ok(v) => v,
         Err(e) => return set_err(e.to_string()),
@@ -554,11 +803,16 @@ pub unsafe extern "C" fn wasm_verify_checkpoint_block_state(
         tip_height: ckpt.tip_height,
         confirmations: res.confirmations,
         confirmed_k0: res.confirmed_k0,
+        mature_exact_tail: res.mature_exact_tail,
+        post_k0_work: res.post_k0_work.to_string(),
+        required_exact_tail_work: res.required_exact_tail_work.to_string(),
         header_chain_len: res.header_chain_len,
         prev_state_root: hex::encode(res.prev_state_root),
         next_state_root: hex::encode(res.next_state_root),
         ad_bytes: res.ad_bytes,
         lookup_count: res.lookup_count,
+        existing_lookup_count: res.existing_lookup_count,
+        intra_block_lookup_count: res.intra_block_lookup_count,
         spent_count: res.spent_count,
         created_count: res.created_count,
         tx_merkle_verified: res.tx_merkle_verified,

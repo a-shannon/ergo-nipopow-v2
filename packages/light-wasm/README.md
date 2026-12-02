@@ -1,12 +1,12 @@
 # `@ergo-nipopow-v2/light-wasm`
 
-Zero-dependency strict 128-bit (`V2Production128`) Ergo NiPoPoW V2 WebAssembly light-client verifier for wallets (Nautilus, Minotaur, Fleet SDK dApps), browsers, and Node.js.
+Zero-dependency strict `V2Production128` Ergo NiPoPoW V2 WebAssembly light-client verifier for wallets (Nautilus, Minotaur, Fleet SDK dApps), browsers, and Node.js.
 
 - **Zero runtime npm dependencies, zero prover SDK, zero JS WASM imports.**
-- **Prebuilt `.wasm` included in the npm tarball:** `@ergo-nipopow-v2/light-wasm/ergo_nipopow_v2_light.wasm` (~860 KiB compressed, built with `cargo build --locked` from source in CI with npm `--provenance` attestation — no Rust toolchain needed to install and run).
-- **Cold genesis-to-tip verification** (`1,827,840` mainnet headers in ~4.4 s in V8 from `5.99 MiB` gzip-compressed certificate + tail; verifies the 128-bit ZisK STIR half and explicitly reports `openvm_half_verified: false` for Dual containers).
-- **Indefinite plain-header continuation** (`extendTail`, ~160 KiB/day, +20 min future-drift guard, zero STARK prover dependency).
-- **Trustless live multi-tx AVL+ `ADProofs` & Scorex Tx Merkle verification** (`verifyCheckpointBlockState`, enforcing `k_0 = 64` confirmation depth by default, `expected_tx_id == leafData` binding, `Some(_)` lookup existence for external `dataInputs`, and intra-block spend cancellation matching `ErgoState.stateChanges`).
+- **Prebuilt `.wasm` included in the npm tarball:** `@ergo-nipopow-v2/light-wasm/ergo_nipopow_v2_light.wasm` (~840–865 KiB compressed in the npm tarball, built with `cargo build --locked` from source in CI with npm `--provenance` attestation — no Rust toolchain needed to install and run).
+- **Pinned `v0.4.0` ZisK STIR verifying key by default:** `verifyCert` refuses custom VKs unless explicitly opting into `verifyCertUnsafeCustomVk` (`vk_pinned: false`), and explicitly reports `openvm_half_verified: false` for Dual containers.
+- **Bounded streaming continuation & 128-block fork-choice rollback:** `syncCheckpointChunked` fetches, verifies, and discards headers in bounded chunks (`<= 2,048` headers, enforcing Ergo's `+20 min` future-timestamp drift guard by default via `Date.now()`), and `initSyncState` / `advanceOrReorg` supports heaviest-work reorgs within a 128-block rollback ring.
+- **Panic-free Ergo AVL+ `ADProofs` & Tx Merkle verification:** `verifyCheckpointBlockState` supports chains up to `8,192` headers behind tip, handles both external `dataInputs` (`Some(_)` required) and Ergo intra-block `dataInputs` (`None` permitted only for same-block outputs matching `ErgoState.scala` / `DigestState.scala`), enforces `k_0 = 64` confirmations by default, and reports both `confirmed_k0` (standard PoW fork-choice depth) and `mature_exact_tail` (stateless 128-bit exact-tail maturity guard, ~3,854 blocks).
 
 ## Install
 
@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import {
   NiPoPoWV2Wasm,
-  fetchLiveHeadersU32le,
+  syncCheckpointChunked,
   fetchLiveBlockProofBundle,
 } from "@ergo-nipopow-v2/light-wasm";
 
@@ -31,27 +31,23 @@ const require = createRequire(import.meta.url);
 const wasmBytes = readFileSync(
   require.resolve("@ergo-nipopow-v2/light-wasm/ergo_nipopow_v2_light.wasm")
 );
-//    Browser / bundler (Vite, Webpack 5, esbuild):
-//    const wasmBytes = new Uint8Array(
-//      await (await fetch(new URL("@ergo-nipopow-v2/light-wasm/ergo_nipopow_v2_light.wasm", import.meta.url))).arrayBuffer()
-//    );
+//    Vite / modern bundlers:
+//    import wasmUrl from "@ergo-nipopow-v2/light-wasm/ergo_nipopow_v2_light.wasm?url";
+//    const wasmBytes = new Uint8Array(await (await fetch(wasmUrl)).arrayBuffer());
 
 const client = await NiPoPoWV2Wasm.load(wasmBytes);
 
-// 2. Cold-verify 128-bit certificate + exact tail once; persist 5.6 KiB checkpoint
+// 2. Cold-verify 128-bit certificate + exact tail once against pinned v0.4.0 VK; persist 5.6 KiB checkpoint
 const cold = client.verifyCert(certGzBytes, tailGzBytes);
-let checkpointJson = cold.checkpoint_json;
 
-// 3. Catch up to live Ergo mainnet headers from any untrusted node (zero STARK)
-const { u32le } = await fetchLiveHeadersU32le(
-  "https://node.ergo.watch",
-  cold.tip_height,
-  cold.tip_height + 256
-);
-const synced = client.extendTail(checkpointJson, u32le);
-checkpointJson = synced.checkpoint_json;
+// 3. Catch up in bounded chunks (<= 2,048 headers/chunk, +20 min clock guard enabled by default)
+const synced = await syncCheckpointChunked(client, "https://node.ergo.watch", cold.checkpoint_json, {
+  count: 256,
+  syncStateJson: client.initSyncState(cold.checkpoint_json),
+});
 
-// 4. Trustlessly verify any k_0-confirmed (>= 64 confirmations) block's ADProofs + Tx Merkle proof
+// 4. Verify any k_0-confirmed (>= 64 confirmations) or 128-bit exact-tail mature (~3,854 conf) block
+//    within 8,192 blocks of the synced tip
 const targetHeight = synced.tip_height - 64;
 const bundle = await fetchLiveBlockProofBundle(
   "https://node.ergo.watch",
@@ -59,11 +55,18 @@ const bundle = await fetchLiveBlockProofBundle(
   targetHeight
 );
 const verified = client.verifyCheckpointBlockState(
-  checkpointJson,
+  synced.checkpoint_json,
   bundle.headerChainDescU32le,
   bundle.blockProofJson
 );
-console.log(verified.height, verified.confirmations, verified.next_state_root, verified.verified_tx_id);
+console.log(
+  verified.height,
+  verified.confirmations,
+  verified.confirmed_k0,
+  verified.mature_exact_tail,
+  verified.next_state_root,
+  verified.verified_tx_id
+);
 ```
 
 ## Optional: Rebuild the `.wasm` Binary From Source

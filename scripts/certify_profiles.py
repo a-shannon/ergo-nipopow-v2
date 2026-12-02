@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Certified pure exact-rational (fractions.Fraction) parameter verifier for
-Ergo NiPoPoW V2 (`V2Production128`, strict 128-bit end-to-end security).
+Ergo NiPoPoW V2 (`V2Production128`, 128-bit analytical sampling/race security).
 
 Zero floating-point arithmetic is used in any inequality proof or maturity certification.
 Transcendental functions ln(1+u), -ln(1-v), and exp(x) are enclosed by provable
