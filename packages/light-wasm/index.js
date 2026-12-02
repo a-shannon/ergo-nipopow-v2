@@ -498,9 +498,13 @@ export async function syncCheckpointChunked(client, nodeUrl, checkpointJson, opt
       );
     }
     const syncTipId = normalizeTipIdHex(syncObj?.active?.tip_id);
-    if (ckptTipId && syncTipId && syncTipId !== ckptTipId) {
+    if (
+      !/^[0-9a-f]{64}$/.test(ckptTipId) ||
+      !/^[0-9a-f]{64}$/.test(syncTipId) ||
+      syncTipId !== ckptTipId
+    ) {
       throw new Error(
-        `Mismatched syncStateJson active.tip_id (${syncTipId.slice(0, 12)}..) vs checkpointJson tip_id (${ckptTipId.slice(0, 12)}..)`
+        `Mismatched or missing tip_id between syncStateJson (${syncTipId.slice(0, 12)}..) and checkpointJson (${ckptTipId.slice(0, 12)}..)`
       );
     }
   }
