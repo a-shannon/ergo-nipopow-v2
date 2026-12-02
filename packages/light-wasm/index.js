@@ -474,6 +474,13 @@ export async function fetchLiveHeadersU32le(
  * `LightSyncState`), and discards each chunk of at most `MAX_SYNC_CHUNK_HEADERS` (2,048) headers
  * before fetching the next chunk. Prevents malicious-node OOM even on `count = 0` full catch-up.
  */
+function normalizeTipIdHex(tipId) {
+  if (Array.isArray(tipId)) {
+    return tipId.map((b) => Number(b).toString(16).padStart(2, "0")).join("").toLowerCase();
+  }
+  return String(tipId || "").toLowerCase();
+}
+
 export async function syncCheckpointChunked(client, nodeUrl, checkpointJson, options = {}) {
   const base = nodeUrl.replace(/\/+$/, "");
   const ckptObj = JSON.parse(checkpointJson);
@@ -481,12 +488,19 @@ export async function syncCheckpointChunked(client, nodeUrl, checkpointJson, opt
   if (!Number.isInteger(startTip) || startTip < 1) {
     throw new Error("Invalid checkpoint_json: missing tip_height");
   }
+  const ckptTipId = normalizeTipIdHex(ckptObj?.tip_id);
   if (options.syncStateJson) {
     const syncObj = JSON.parse(options.syncStateJson);
     const syncTip = Number(syncObj?.active?.tip_height);
     if (!Number.isInteger(syncTip) || syncTip !== startTip) {
       throw new Error(
         `Mismatched syncStateJson active.tip_height (${syncTip}) vs checkpointJson tip_height (${startTip})`
+      );
+    }
+    const syncTipId = normalizeTipIdHex(syncObj?.active?.tip_id);
+    if (ckptTipId && syncTipId && syncTipId !== ckptTipId) {
+      throw new Error(
+        `Mismatched syncStateJson active.tip_id (${syncTipId.slice(0, 12)}..) vs checkpointJson tip_id (${ckptTipId.slice(0, 12)}..)`
       );
     }
   }
@@ -924,16 +938,31 @@ export class NiPoPoWV2Wasm {
     }
   }
 
-  verifyLiveStateProof(checkpointJson, extU32leBytes, fixtureJsonBytes) {
+  verifyLiveStateProof(checkpointJson, extU32leBytes, fixtureJsonBytes, nowMs = Date.now()) {
     this._ensureHealthy();
+    const rawFixStr =
+      typeof fixtureJsonBytes === "string"
+        ? fixtureJsonBytes
+        : textDec.decode(
+            fixtureJsonBytes instanceof Uint8Array
+              ? fixtureJsonBytes
+              : new Uint8Array(fixtureJsonBytes)
+          );
+    const fixObj = JSON.parse(rawFixStr);
+    if (fixObj.now_ms === undefined && !fixObj.ignore_clock) {
+      const clockBig = this._normalizeNowMs(nowMs);
+      if (clockBig === 0n) {
+        fixObj.ignore_clock = true;
+      } else {
+        fixObj.now_ms = Number(clockBig);
+      }
+    }
+    const encodedFix = textEnc.encode(JSON.stringify(fixObj));
     const tracked = [];
     try {
       const bCkpt = this._allocCopy(textEnc.encode(checkpointJson), tracked);
       const bExt = this._allocCopy(extU32leBytes, tracked);
-      const bFix = this._allocCopy(
-        typeof fixtureJsonBytes === "string" ? textEnc.encode(fixtureJsonBytes) : fixtureJsonBytes,
-        tracked
-      );
+      const bFix = this._allocCopy(encodedFix, tracked);
       const t0 = performance.now();
       const rc = this.exp.wasm_verify_live_state_proof(
         bCkpt.ptr,

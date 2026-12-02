@@ -36,7 +36,12 @@ self.onmessage = async (ev) => {
         payload.queryHeight ?? 1823986,
         payload.vkCsv ?? ""
       );
-      self.postMessage({ id, ok: true, result: res });
+      const sync_state_json = client.initSyncState(res.checkpoint_json);
+      self.postMessage({ id, ok: true, result: { ...res, sync_state_json } });
+    } else if (type === "initSyncState") {
+      const client = await ensureClient();
+      const sync_state_json = client.initSyncState(payload.checkpointJson);
+      self.postMessage({ id, ok: true, result: { sync_state_json } });
     } else if (type === "extendTail") {
       const client = await ensureClient();
       const res = client.extendTail(
@@ -48,28 +53,34 @@ self.onmessage = async (ev) => {
     } else if (type === "extendLiveFromNode") {
       const client = await ensureClient();
       const { nodeUrl, checkpointJson, count } = payload;
+      const syncStateJson =
+        payload.syncStateJson || client.initSyncState(checkpointJson);
+      // Omit `nowMs` so `syncCheckpointChunked` refreshes `Date.now()` per chunk and
+      // passes `syncStateJson` through `advanceOrReorg` (maintaining the 128-block rollback ring).
       const res = await syncCheckpointChunked(client, nodeUrl, checkpointJson, {
         count,
-        nowMs: Date.now(),
+        syncStateJson,
         onProgress: (prog) => self.postMessage({ id, progress: prog }),
       });
       self.postMessage({ id, ok: true, result: res });
     } else if (type === "verifyLiveStateProof") {
       const client = await ensureClient();
       let fixtureInput = payload.fixtureBytes;
-      if (payload.allowUnconfirmed) {
+      if (payload.allowUnconfirmed || payload.ignoreClock) {
         const rawText =
           typeof fixtureInput === "string"
             ? fixtureInput
             : new TextDecoder("utf-8").decode(fixtureInput);
         const obj = JSON.parse(rawText);
-        obj.allow_unconfirmed = true;
+        if (payload.allowUnconfirmed) obj.allow_unconfirmed = true;
+        if (payload.ignoreClock) obj.ignore_clock = true;
         fixtureInput = JSON.stringify(obj);
       }
       const res = client.verifyLiveStateProof(
         payload.checkpointJson,
         payload.extBytes,
-        fixtureInput
+        fixtureInput,
+        payload.nowMs !== undefined ? payload.nowMs : payload.ignoreClock ? 0 : Date.now()
       );
       self.postMessage({ id, ok: true, result: res });
     } else if (type === "verifyLiveBlockFromNode") {

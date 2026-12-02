@@ -456,7 +456,8 @@ impl LightSyncState {
     }
 
     /// Advance the active tip or switch to a strictly heavier valid competing fork whose
-    /// parent lies within the bounded rollback window (`MAX_ROLLBACK_DEPTH = 128` blocks).
+    /// parent is `anchor` or any retained ancestor within the bounded rollback window
+    /// (`MAX_ROLLBACK_DEPTH = 128` blocks, up to `129` retained checkpoints).
     pub fn advance_or_reorg(
         &mut self,
         candidate_headers_u32le: &[u8],
@@ -633,7 +634,7 @@ pub fn extend_light_checkpoint_bytes(
     extend_light_checkpoint_bytes_at_time(checkpoint, new_headers_u32le, None)
 }
 
-/// Detailed result of consensus-exact Ergo AVL+ `ADProofs` verification.
+/// Detailed result of authenticated Ergo AVL+ `ADProofs` verification.
 #[derive(Clone, Debug)]
 pub struct VerifiedAdProofs {
     pub next_state_root: [u8; 33],
@@ -662,7 +663,7 @@ pub fn verify_block_ad_proofs(
     )
 }
 
-/// Consensus-exact Ergo AVL+ `ADProofs` verifier matching `ErgoState.stateChanges` /
+/// Authenticated Ergo AVL+ `ADProofs` verifier matching `ErgoState.stateChanges` /
 /// `StateChanges.operations` (`toLookup ++ toRemove ++ toAppend`), forwarding to
 /// `verify_block_ad_proofs_consensus` and returning the verified post-block `state_root`.
 pub fn verify_block_ad_proofs_with_lookups(
@@ -804,7 +805,8 @@ pub fn verify_block_ad_proofs_consensus(
 ///    honest-majority / heaviest-chain fork choice (`~2 hours`).
 /// 2. `mature_exact_tail`: stateless 128-bit NiPoPoW V2 exact-tail maturity guard
 ///    (`Σ_{r=H+k_0}^{tip} D(r) >= m_exact[2] * modern_cap(...)` plus old-origin guard,
-///    `~3,854` blocks on the `v0.4.0` mainnet snapshot) with no fork-choice assumption.
+///    `~3,854` blocks on the `v0.4.0` mainnet snapshot) under the theorem premises
+///    (including an honest fresh peer candidate), without relying on `ε_CP`.
 ///
 /// NOTE: Verifies the authenticated AVL+ UTXO state-root transition (`prev_state_root -> next_state_root`)
 /// and optional requested transaction Merkle inclusion (`verified_tx_id`); does NOT execute ErgoScript.

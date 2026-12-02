@@ -116,6 +116,8 @@ struct WasmLiveFixture {
     allow_unconfirmed: bool,
     #[serde(default)]
     now_ms: Option<i64>,
+    #[serde(default)]
+    ignore_clock: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -544,7 +546,12 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
     let clock = match fix.now_ms {
         Some(v) if v < 0 => return set_err("fixture now_ms cannot be negative"),
         Some(v) if v > 0 => Some(v),
-        _ => None,
+        _ if fix.ignore_clock => None,
+        _ => {
+            return set_err(
+                "live state proof requires positive now_ms for +20 min clock drift check (or explicit ignore_clock: true for offline fixture replay)",
+            );
+        }
     };
     let (next, hdrs) = match extend_light_checkpoint_bytes_at_time(&ckpt, ext_bytes, clock) {
         Ok(v) => v,
@@ -675,8 +682,9 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
 ///   authenticated by `BLAKE2b-256`,
 /// - `confirmations >= min_confirmations` (defaults to `k_0 = 64`) and full exact-tail maturity
 ///   computation (`mature_exact_tail`, optionally enforced via `require_exact_tail_maturity`),
-/// - consensus-exact `ADProofs` AVL+ state transition (`toLookup ++ toRemove ++ toAppend`,
-///   allowing `None` only for declared intra-block `dataInputs` created in the same block),
+/// - authenticated `ADProofs` AVL+ state transition (`toLookup ++ toRemove ++ toAppend`,
+///   allowing `None` strictly when the `dataInput` box ID is authenticated in `created_boxes`
+///   and committed in `curr_header.state_root`),
 /// - strict `expected_tx_id == leafData` binding (rejecting empty string `""`).
 #[no_mangle]
 pub unsafe extern "C" fn wasm_verify_checkpoint_block_state(

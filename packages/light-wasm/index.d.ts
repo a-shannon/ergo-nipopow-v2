@@ -238,7 +238,8 @@ export class NiPoPoWV2Wasm {
   verifyLiveStateProof(
     checkpointJson: string,
     extU32leBytes: Uint8Array,
-    fixtureJsonBytes: string | Uint8Array
+    fixtureJsonBytes: string | Uint8Array,
+    nowMs?: number | null
   ): LiveStateProofResult;
 
   verifyCheckpointBlockState(

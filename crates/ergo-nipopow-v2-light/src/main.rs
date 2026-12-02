@@ -688,6 +688,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .iter()
                 .map(|(l, c, t)| (l.as_str(), c.as_slice(), t.as_slice()))
                 .collect();
+            if ignore_clock && max_tip_age_secs.is_some() {
+                return Err(
+                    "--ignore-clock cannot be combined with --max-tip-age-secs (freshness checks require wall clock)"
+                        .into(),
+                );
+            }
             let clock = if ignore_clock { None } else { now_epoch_ms() };
             let max_age_ms = max_tip_age_secs.map(|s| s.saturating_mul(1000));
             let res = compare_peer_certificates_with_freshness(

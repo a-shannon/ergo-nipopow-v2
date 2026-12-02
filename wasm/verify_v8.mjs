@@ -142,13 +142,24 @@ console.log(
 );
 
 // [3] Live post-STARK block 1,827,976 AVL+ ADProofs & Tx Merkle proof inside V8 WASM
-// First confirm 0-conf fixture WITHOUT allow_unconfirmed is rejected by default k_0=64 guard!
-const bFixDefault = allocAndCopy(fixBytes);
+// First confirm omitting `now_ms` without `ignore_clock: true` is rejected fail-closed!
+const fixMissingClockBytes = Buffer.from(JSON.stringify({ ...fixObj, allow_unconfirmed: true }), "utf-8");
+const bFixNoClock = allocAndCopy(fixMissingClockBytes);
+const rcNoClock = exp.wasm_verify_live_state_proof(bCkpt.ptr, bCkpt.len, bExt.ptr, bExt.len, bFixNoClock.ptr, bFixNoClock.len);
+const noClockOut = readOutput();
+freeBuf(bFixNoClock);
+if (rcNoClock === 0 || !noClockOut.includes("now_ms")) {
+  throw new Error("Expected wasm_verify_live_state_proof without now_ms/ignore_clock to fail closed, got rc=" + rcNoClock + " out=" + noClockOut);
+}
+
+// Next confirm 0-conf fixture WITHOUT allow_unconfirmed is rejected by default k_0=64 guard!
+const fixClockOnlyBytes = Buffer.from(JSON.stringify({ ...fixObj, ignore_clock: true }), "utf-8");
+const bFixDefault = allocAndCopy(fixClockOnlyBytes);
 const rcLiveDefault = exp.wasm_verify_live_state_proof(bCkpt.ptr, bCkpt.len, bExt.ptr, bExt.len, bFixDefault.ptr, bFixDefault.len);
 freeBuf(bFixDefault);
 if (rcLiveDefault === 0) throw new Error("0-conf fixture unexpectedly passed wasm_verify_live_state_proof without allow_unconfirmed!");
 
-const fixOptInBytes = Buffer.from(JSON.stringify({ ...fixObj, allow_unconfirmed: true }), "utf-8");
+const fixOptInBytes = Buffer.from(JSON.stringify({ ...fixObj, allow_unconfirmed: true, ignore_clock: true }), "utf-8");
 const bFix = allocAndCopy(fixOptInBytes);
 const tLive0 = performance.now();
 const rcLive = exp.wasm_verify_live_state_proof(bCkpt.ptr, bCkpt.len, bExt.ptr, bExt.len, bFix.ptr, bFix.len);

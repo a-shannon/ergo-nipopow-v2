@@ -534,16 +534,44 @@ fn prove_l1_batch(
     Ok((proof, merged))
 }
 
+const MAX_FULL_CHAIN_HEADERS: usize = 5_000_000;
+const MAX_FULL_CHAIN_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
 fn read_u32le_headers(path: &Path) -> Result<Vec<Vec<u8>>> {
+    read_u32le_headers_bounded(path, MAX_FULL_CHAIN_HEADERS, MAX_FULL_CHAIN_BYTES)
+}
+
+fn read_u32le_headers_bounded(
+    path: &Path,
+    max_headers: usize,
+    max_bytes: u64,
+) -> Result<Vec<Vec<u8>>> {
+    let meta = fs::metadata(path)?;
+    if meta.len() > max_bytes {
+        return Err(eyre!(
+            "u32le header file {} size {} B exceeds cap {} B",
+            path.display(),
+            meta.len(),
+            max_bytes
+        ));
+    }
     let f = File::open(path)?;
     let mut r = BufReader::with_capacity(8 * 1024 * 1024, f);
     let mut headers = Vec::new();
+    let mut total_bytes: u64 = 0;
     let mut len_buf = [0u8; 4];
     loop {
         let mut first = [0u8; 1];
         match r.read(&mut first)? {
             0 => break,
             1 => {
+                if headers.len() >= max_headers {
+                    return Err(eyre!(
+                        "u32le header count in {} exceeds cap {}",
+                        path.display(),
+                        max_headers
+                    ));
+                }
                 len_buf[0] = first[0];
                 r.read_exact(&mut len_buf[1..]).map_err(|_| {
                     eyre!(
@@ -558,6 +586,16 @@ fn read_u32le_headers(path: &Path) -> Result<Vec<Vec<u8>>> {
                         len,
                         path.display(),
                         MAX_HEADER_BYTES
+                    ));
+                }
+                total_bytes = total_bytes
+                    .checked_add(4 + len as u64)
+                    .ok_or_else(|| eyre!("u32le byte count overflow in {}", path.display()))?;
+                if total_bytes > max_bytes {
+                    return Err(eyre!(
+                        "u32le stream {} exceeded byte cap {} B while reading",
+                        path.display(),
+                        max_bytes
                     ));
                 }
                 let mut raw = vec![0u8; len];
@@ -1444,13 +1482,18 @@ fn main() -> Result<()> {
             .map_err(|e| eyre!("audit failed: {e:?}"))?;
             let audit_s = t_a.elapsed().as_secs_f64();
 
-            let raw_headers = read_u32le_headers(&headers_u32le)?;
             let expected_tail_len = cert
                 .statement
                 .tip_height
                 .checked_sub(cert.statement.bootstrap_height)
                 .ok_or_else(|| eyre!("tip_height < bootstrap_height"))?
                 as usize;
+            let max_headers = (cert.statement.tip_height as usize)
+                .max(expected_tail_len)
+                .min(MAX_FULL_CHAIN_HEADERS);
+            let max_bytes = ((max_headers as u64).saturating_mul((4 + MAX_HEADER_BYTES) as u64))
+                .min(MAX_FULL_CHAIN_BYTES);
+            let raw_headers = read_u32le_headers_bounded(&headers_u32le, max_headers, max_bytes)?;
             let tail_slice: &[Vec<u8>] = if raw_headers.len() == expected_tail_len {
                 &raw_headers[..]
             } else if raw_headers.len() == cert.statement.tip_height as usize {

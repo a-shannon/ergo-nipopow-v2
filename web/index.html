@@ -141,8 +141,9 @@
       PROD128_MIN_CONFIRMATIONS,
     } from "./nipopow-v2.js";
 
-    const LS_KEY = "ergo_nipopow_v2_checkpoint_v045";
-    const LS_BASE_KEY = "ergo_nipopow_v2_base_checkpoint_v045";
+    const LS_KEY = "ergo_nipopow_v2_checkpoint_v046";
+    const LS_BASE_KEY = "ergo_nipopow_v2_base_checkpoint_v046";
+    const LS_SYNC_KEY = "ergo_nipopow_v2_sync_state_v046";
     const worker = new Worker("./worker.js", { type: "module" });
     let nextId = 1;
     let stateGen = 0;
@@ -151,6 +152,7 @@
     let wasmReady = false;
     let checkpointJson = null;
     let baseCheckpointJson = null;
+    let syncStateJson = null;
     let lastExtBytes = null;
 
     const $ = (id) => document.getElementById(id);
@@ -296,6 +298,8 @@
         if (gen !== stateGen) return;
         baseCheckpointJson = res.checkpoint_json;
         localStorage.setItem(LS_BASE_KEY, res.checkpoint_json);
+        syncStateJson = res.sync_state_json || null;
+        if (syncStateJson) localStorage.setItem(LS_SYNC_KEY, syncStateJson);
         updateCheckpoint(res.checkpoint_json, {
           profile: res.profile,
           backend: res.backend,
@@ -323,6 +327,14 @@
           throw new Error(`Stored checkpoint has invalid profile ${parsed?.bootstrap?.profile}; run step 1 again.`);
         }
         baseCheckpointJson = localStorage.getItem(LS_BASE_KEY) || saved;
+        const savedSync = localStorage.getItem(LS_SYNC_KEY);
+        if (savedSync) {
+          syncStateJson = savedSync;
+        } else {
+          const initRes = await callWorker("initSyncState", { checkpointJson: saved });
+          syncStateJson = initRes.sync_state_json || null;
+          if (syncStateJson) localStorage.setItem(LS_SYNC_KEY, syncStateJson);
+        }
         updateCheckpoint(saved, {
           profile: parsed.bootstrap.profile,
           verifiedProof: "Resumed localStorage checkpoint (unverified local cache)",
@@ -340,8 +352,10 @@
       stateGen++;
       localStorage.removeItem(LS_KEY);
       localStorage.removeItem(LS_BASE_KEY);
+      localStorage.removeItem(LS_SYNC_KEY);
       checkpointJson = null;
       baseCheckpointJson = null;
+      syncStateJson = null;
       lastExtBytes = null;
       $("vProf").textContent = "-";
       $("vTip").textContent = "-";
@@ -362,7 +376,12 @@
         const nodeUrl = $("nodeUrl").value.trim();
         const count = parseInt($("syncCount").value, 10) || 0;
         log(`Fetching contiguous live headers from untrusted node ${nodeUrl} (zero STARK, +20 min clock guard)...`);
-        const res = await callWorker("extendLiveFromNode", { nodeUrl, checkpointJson, count });
+        const res = await callWorker("extendLiveFromNode", { nodeUrl, checkpointJson, syncStateJson, count });
+        if (gen !== stateGen) return;
+        if (res.sync_state_json) {
+          syncStateJson = res.sync_state_json;
+          localStorage.setItem(LS_SYNC_KEY, syncStateJson);
+        }
         updateCheckpoint(res.checkpoint_json, {}, gen);
         setBadge("b2", `TIP ${res.tip_height}`, "ok");
         log(`EXTEND_TAIL_PASS: ${res.prev_tip_height} -> ${res.tip_height} (+${res.headers_verified} live headers, ${(res.wireBytes / 1024).toFixed(1)} KiB, node tip=${res.nodeTipHeight}) in ${res.elapsedMs.toFixed(1)} ms (confirmed <= ${res.tip_height - PROD128_MIN_CONFIRMATIONS})`);
@@ -463,6 +482,7 @@
           extBytes,
           fixtureBytes,
           allowUnconfirmed: true,
+          ignoreClock: true,
         });
         setBadge("b3", "FIXTURE #1827976 OK (0 conf)", "warn");
         log(`OFFLINE_FIXTURE_STATE_PROOF_PASS: h=${res.live_height} [UNCONFIRMED tip fixture: conf=${res.confirmations}] ad_bytes=${res.ad_bytes} spent=${res.spent_count} created=${res.created_count} avl=${res.prev_state_root.slice(0, 12)}..->${res.next_state_root.slice(0, 12)}.. verified_tx=${res.verified_tx_id.slice(0, 16)}.. merkle=${res.tx_merkle_verified} in ${res.elapsedMs.toFixed(1)} ms`);
