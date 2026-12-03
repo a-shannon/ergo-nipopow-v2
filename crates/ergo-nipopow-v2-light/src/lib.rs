@@ -23,7 +23,7 @@ use ergo_nipopow_v2_core::state_proof::ErgoTxMerkleProof;
 use ergo_nipopow_v2_core::tail::{
     extend_checkpoint, verify_exact_tail, CertifiedHeaderSummary, LightCheckpoint, VerifiedTail,
 };
-use flate2::read::GzDecoder;
+use flate2::bufread::GzDecoder;
 use zisk_verifier::keys::VADCOP_FINAL_COMPRESSED_VK_BLAKE3;
 
 pub mod avl_verify;
@@ -97,9 +97,11 @@ impl std::fmt::Display for LightError {
 
 impl std::error::Error for LightError {}
 
-/// Bounded gzip decompression (defends against gzip bombs / unbounded memory growth).
+/// Bounded single-member gzip decompression (defends against gzip bombs, unbounded memory
+/// growth, and multi-member / trailing-byte parser differentials across clients).
 /// Compressed streams (`0x1f 0x8b`) are bounded by `max_compressed` before inflating up to
-/// `max_decompressed`; uncompressed raw streams are bounded directly by `max_decompressed`.
+/// `max_decompressed` and MUST consist of a single gzip member with zero trailing bytes;
+/// uncompressed raw streams are bounded directly by `max_decompressed`.
 pub fn decompress_if_gzip_bounded(
     bytes: &[u8],
     max_compressed: usize,
@@ -121,6 +123,13 @@ pub fn decompress_if_gzip_bounded(
             return Err(LightError::Decompress(format!(
                 "decompressed payload exceeds cap {} B",
                 max_decompressed
+            )));
+        }
+        let remaining = dec.into_inner().into_inner();
+        if !remaining.is_empty() {
+            return Err(LightError::Decompress(format!(
+                "trailing bytes ({} B) or multi-member gzip stream rejected",
+                remaining.len()
             )));
         }
         Ok(out)
@@ -458,6 +467,12 @@ impl LightSyncState {
     /// Advance the active tip or switch to a strictly heavier valid competing fork whose
     /// parent is `anchor` or any retained ancestor within the bounded rollback window
     /// (`MAX_ROLLBACK_DEPTH = 128` blocks, up to `129` retained checkpoints).
+    ///
+    /// Note: The `200,000`-header decode ceiling (still strictly bounded by
+    /// `MAX_EXTENSION_COMPRESSED_BYTES = 8 MiB` / `MAX_EXTENSION_RAW_BYTES = 16 MiB`, i.e.,
+    /// ~74,000 canonical Ergo headers) applies to low-level `.u32le` library inputs (including
+    /// offline local batches); untrusted-node HTTP streaming clients enforce EIP-0054's tighter
+    /// `<= 2,048` headers/chunk cap (`syncCheckpointChunked`).
     pub fn advance_or_reorg(
         &mut self,
         candidate_headers_u32le: &[u8],
@@ -1689,6 +1704,32 @@ mod tests {
         assert!(gz.len() < 1024);
         assert!(decompress_if_gzip_bounded(&gz, 4096, 1024).is_err());
 
+        // Exact-cap single-member gzip MUST succeed, while trailing garbage bytes and
+        // multi-member concatenated gzip streams MUST fail closed (preventing parser
+        // differentials against multi-member decoders).
+        let exact_payload = vec![0x5au8; 1024];
+        let mut enc_ok = GzEncoder::new(Vec::new(), Compression::best());
+        enc_ok.write_all(&exact_payload).unwrap();
+        let gz_ok = enc_ok.finish().unwrap();
+        let dec_ok = decompress_if_gzip_bounded(&gz_ok, 4096, 1024).unwrap();
+        assert_eq!(dec_ok, exact_payload);
+
+        let mut gz_trailing = gz_ok.clone();
+        gz_trailing.push(0x42);
+        let err_trailing = decompress_if_gzip_bounded(&gz_trailing, 4096, 4096).unwrap_err();
+        assert!(
+            err_trailing.to_string().contains("trailing bytes"),
+            "expected trailing bytes rejection, got: {err_trailing}"
+        );
+
+        let mut gz_multi = gz_ok.clone();
+        gz_multi.extend_from_slice(&gz_ok);
+        let err_multi = decompress_if_gzip_bounded(&gz_multi, 4096, 4096).unwrap_err();
+        assert!(
+            err_multi.to_string().contains("multi-member"),
+            "expected multi-member rejection, got: {err_multi}"
+        );
+
         // Uncompressed raw payload between max_compressed (1 KiB) and max_decompressed (4 KiB) MUST succeed (M6)!
         let raw_mid = vec![0x42u8; 2048];
         let out = decompress_if_gzip_bounded(&raw_mid, 1024, 4096).unwrap();
@@ -1908,7 +1949,7 @@ mod tests {
 
         // LightSyncState retains full 128-block rollback depth (`MAX_ROLLBACK_DEPTH + 1` entries,
         // oldest ancestor == tip - 128) and rejects tampered ancestor profile fail-closed.
-        let mut sync = LightSyncState::from_checkpoint(ckpt_1827840).unwrap();
+        let mut sync = LightSyncState::from_checkpoint(ckpt_1827840.clone()).unwrap();
         let step1 = sync.advance_or_reorg(ext_bytes, None).unwrap();
         assert_eq!(step1.tip_height, 1_827_976);
         assert!(!step1.reorg_adopted);
@@ -1935,5 +1976,32 @@ mod tests {
             .unwrap();
         bad_sync.recent_checkpoints[target_idx].bootstrap.profile = ProfileId::V2Production;
         assert!(bad_sync.advance_or_reorg(&short_fork, None).is_err());
+
+        // Heavier branch adoption from a retained ancestor (`reorg_adopted == true`, `reorg_depth == 4`):
+        // advance 5 headers (1827841..=1827845), then submit 135 headers branching off ancestor 1827841.
+        let mut sync_reorg = LightSyncState::from_checkpoint(ckpt_1827840).unwrap();
+        let mut first_five = Vec::new();
+        for raw in &raw_hdrs[0..5] {
+            first_five.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+            first_five.extend_from_slice(raw);
+        }
+        let s_init = sync_reorg.advance_or_reorg(&first_five, None).unwrap();
+        assert_eq!(s_init.tip_height, 1_827_845);
+        assert!(!s_init.reorg_adopted);
+
+        let mut heavier_branch = Vec::new();
+        for raw in &raw_hdrs[1..136] {
+            heavier_branch.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+            heavier_branch.extend_from_slice(raw);
+        }
+        let s_adopt = sync_reorg.advance_or_reorg(&heavier_branch, None).unwrap();
+        assert!(s_adopt.reorg_adopted);
+        assert_eq!(s_adopt.reorg_depth, 4);
+        assert_eq!(s_adopt.tip_height, 1_827_976);
+        assert_eq!(sync_reorg.recent_checkpoints.len(), MAX_ROLLBACK_DEPTH + 1);
+        assert_eq!(
+            sync_reorg.recent_checkpoints[0].tip_height,
+            1_827_976 - MAX_ROLLBACK_DEPTH as u32
+        );
     }
 }
