@@ -124,11 +124,59 @@ const extJson = JSON.parse(extOut);
 const rcNegClock = exp.wasm_extend_tail_at_time(bCkpt.ptr, bCkpt.len, bExt.ptr, bExt.len, -1n);
 if (rcNegClock === 0) throw new Error("Expected negative now_ms rejection!");
 
+// Verify live WASM continuation calls enforce the <= 2,048-header cap BEFORE header verification
+// while offline wrappers (now_ms = 0 / ignore_clock) retain larger offline batches
+function makeDummyU32le(count) {
+  const buf = Buffer.alloc(count * 5);
+  for (let i = 0; i < count; i++) {
+    buf.writeUInt32LE(1, i * 5);
+    buf[i * 5 + 4] = 0xaa;
+  }
+  return buf;
+}
+const bDummy2049 = allocAndCopy(makeDummyU32le(2049));
+const bDummy2048 = allocAndCopy(makeDummyU32le(2048));
+const rcExtOver = exp.wasm_extend_tail_at_time(bCkpt.ptr, bCkpt.len, bDummy2049.ptr, bDummy2049.len, BigInt(Date.now()));
+const extOverOut = readOutput();
+if (rcExtOver === 0 || !extOverOut.includes("header count exceeds cap 2048")) {
+  throw new Error("Expected live wasm_extend_tail_at_time >2048 rejection, got rc=" + rcExtOver + " out=" + extOverOut);
+}
+const rcExtAt = exp.wasm_extend_tail_at_time(bCkpt.ptr, bCkpt.len, bDummy2048.ptr, bDummy2048.len, BigInt(Date.now()));
+const extAtOut = readOutput();
+if (rcExtAt === 0 || extAtOut.includes("header count exceeds cap 2048") || !extAtOut.includes("exact tail verify failed")) {
+  throw new Error("Expected exact-2048 batch to pass count cap and fail header decode, got rc=" + rcExtAt + " out=" + extAtOut);
+}
+const rcOffline2049 = exp.wasm_extend_tail(bCkpt.ptr, bCkpt.len, bDummy2049.ptr, bDummy2049.len);
+const offline2049Out = readOutput();
+if (rcOffline2049 === 0 || offline2049Out.includes("header count exceeds cap 2048") || !offline2049Out.includes("exact tail verify failed")) {
+  throw new Error("Expected offline wasm_extend_tail to bypass 2048 live cap and reach header decode, got rc=" + rcOffline2049 + " out=" + offline2049Out);
+}
+
 // Verify LightSyncState bounded rollback init + advance inside WASM
 const rcInitSync = exp.wasm_init_sync_state(bCkpt.ptr, bCkpt.len);
 const syncStateInit = readOutput();
 if (rcInitSync !== 0) throw new Error("wasm_init_sync_state failed: " + syncStateInit);
 const bSync = allocAndCopy(Buffer.from(syncStateInit, "utf-8"));
+const rcAdvOver = exp.wasm_advance_or_reorg_at_time(bSync.ptr, bSync.len, bDummy2049.ptr, bDummy2049.len, BigInt(Date.now()));
+const advOverOut = readOutput();
+if (rcAdvOver === 0 || !advOverOut.includes("header count exceeds cap 2048")) {
+  throw new Error("Expected live wasm_advance_or_reorg_at_time >2048 rejection, got rc=" + rcAdvOver + " out=" + advOverOut);
+}
+const rcAdvOffline2049 = exp.wasm_advance_or_reorg_at_time(bSync.ptr, bSync.len, bDummy2049.ptr, bDummy2049.len, 0n);
+const advOffline2049Out = readOutput();
+if (rcAdvOffline2049 === 0 || advOffline2049Out.includes("header count exceeds cap 2048") || !advOffline2049Out.includes("exact tail verify failed")) {
+  throw new Error("Expected offline wasm_advance_or_reorg_at_time(0) to reach header decode, got rc=" + rcAdvOffline2049 + " out=" + advOffline2049Out);
+}
+const bFixLiveOver = allocAndCopy(Buffer.from(JSON.stringify({ ...fixObj, allow_unconfirmed: true, now_ms: Date.now() }), "utf-8"));
+const rcLiveOver = exp.wasm_verify_live_state_proof(bCkpt.ptr, bCkpt.len, bDummy2049.ptr, bDummy2049.len, bFixLiveOver.ptr, bFixLiveOver.len);
+const liveOverOut = readOutput();
+freeBuf(bFixLiveOver);
+if (rcLiveOver === 0 || !liveOverOut.includes("header count exceeds cap 2048")) {
+  throw new Error("Expected live wasm_verify_live_state_proof >2048 rejection, got rc=" + rcLiveOver + " out=" + liveOverOut);
+}
+freeBuf(bDummy2049);
+freeBuf(bDummy2048);
+
 const rcAdv = exp.wasm_advance_or_reorg_at_time(bSync.ptr, bSync.len, bExt.ptr, bExt.len, BigInt(Date.now()));
 const advOut = readOutput();
 freeBuf(bSync);
@@ -138,7 +186,7 @@ if (advJson.tip_height !== 1827976 || advJson.reorg_adopted !== false) {
   throw new Error("Unexpected sync advance result: " + advOut);
 }
 console.log(
-  `WASM_V8_EXTEND_TAIL_PASS: ${extJson.prev_tip_height} -> ${extJson.tip_height} (+${extJson.headers_verified} headers, zero STARK, sync_ring=OK) elapsed=${extMs.toFixed(1)}ms tip_state_root=${extJson.tip_state_root}`
+  `WASM_V8_EXTEND_TAIL_PASS: ${extJson.prev_tip_height} -> ${extJson.tip_height} (+${extJson.headers_verified} headers, zero STARK, sync_ring=OK, live_2048_cap=OK) elapsed=${extMs.toFixed(1)}ms tip_state_root=${extJson.tip_state_root}`
 );
 
 // [3] Live post-STARK block 1,827,976 AVL+ ADProofs & Tx Merkle proof inside V8 WASM

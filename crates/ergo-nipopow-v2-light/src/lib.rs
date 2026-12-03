@@ -48,6 +48,9 @@ pub const MAX_TAIL_RAW_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_EXTENSION_COMPRESSED_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_EXTENSION_RAW_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_HEADER_BYTES: usize = 514;
+/// EIP-0054 per-call header ceiling enforced before header verification on live
+/// WASM/streaming continuation entrypoints (matching `syncCheckpointChunked`).
+pub const MAX_LIVE_SYNC_CHUNK_HEADERS: usize = 2_048;
 /// Maximum descending header chain length (`8,192` headers ≈ 11.4 days, covering full `V2Production128`
 /// exact-tail maturity lag `~3,854` blocks with headroom).
 pub const MAX_HEADER_CHAIN_LEN: usize = 8192;
@@ -469,14 +472,26 @@ impl LightSyncState {
     /// (`MAX_ROLLBACK_DEPTH = 128` blocks, up to `129` retained checkpoints).
     ///
     /// Note: The `200,000`-header decode ceiling (still strictly bounded by
-    /// `MAX_EXTENSION_COMPRESSED_BYTES = 8 MiB` / `MAX_EXTENSION_RAW_BYTES = 16 MiB`, i.e.,
-    /// ~74,000 canonical Ergo headers) applies to low-level `.u32le` library inputs (including
-    /// offline local batches); untrusted-node HTTP streaming clients enforce EIP-0054's tighter
-    /// `<= 2,048` headers/chunk cap (`syncCheckpointChunked`).
+    /// `MAX_EXTENSION_COMPRESSED_BYTES = 16 MiB` / `MAX_EXTENSION_RAW_BYTES = 32 MiB`, i.e.,
+    /// ~148,000 canonical Ergo headers) applies to low-level `.u32le` library inputs (including
+    /// offline local batches); live WASM continuation entrypoints (`now_ms > 0`) and HTTP
+    /// streaming clients (`syncCheckpointChunked`) enforce EIP-0054's tighter
+    /// `MAX_LIVE_SYNC_CHUNK_HEADERS = 2,048` cap before header verification.
     pub fn advance_or_reorg(
         &mut self,
         candidate_headers_u32le: &[u8],
         now_ms: Option<i64>,
+    ) -> Result<SyncStepResult, LightError> {
+        self.advance_or_reorg_with_max_headers(candidate_headers_u32le, now_ms, 200_000)
+    }
+
+    /// Advance or reorg with an explicit per-call `max_headers` ceiling enforced during `.u32le`
+    /// framing decode before any header decoding or Autolykos PoW verification.
+    pub fn advance_or_reorg_with_max_headers(
+        &mut self,
+        candidate_headers_u32le: &[u8],
+        now_ms: Option<i64>,
+        max_headers: usize,
     ) -> Result<SyncStepResult, LightError> {
         if self.active.bootstrap.profile != ProfileId::V2Production128
             || self.anchor.bootstrap.profile != ProfileId::V2Production128
@@ -490,7 +505,7 @@ impl LightSyncState {
             candidate_headers_u32le,
             MAX_EXTENSION_COMPRESSED_BYTES,
             MAX_EXTENSION_RAW_BYTES,
-            200_000,
+            max_headers,
         )?;
         if headers.is_empty() {
             return Err(LightError::Tail("empty header extension".into()));
@@ -625,6 +640,22 @@ pub fn extend_light_checkpoint_bytes_at_time(
     new_headers_u32le: &[u8],
     now_ms: Option<i64>,
 ) -> Result<(LightCheckpoint, Vec<CertifiedHeaderSummary>), LightError> {
+    extend_light_checkpoint_bytes_at_time_with_max_headers(
+        checkpoint,
+        new_headers_u32le,
+        now_ms,
+        200_000,
+    )
+}
+
+/// Extend a previously verified `V2Production128` `LightCheckpoint` with an explicit per-call
+/// `max_headers` ceiling enforced before header decoding or Autolykos PoW verification.
+pub fn extend_light_checkpoint_bytes_at_time_with_max_headers(
+    checkpoint: &LightCheckpoint,
+    new_headers_u32le: &[u8],
+    now_ms: Option<i64>,
+    max_headers: usize,
+) -> Result<(LightCheckpoint, Vec<CertifiedHeaderSummary>), LightError> {
     if checkpoint.bootstrap.profile != ProfileId::V2Production128 {
         return Err(LightError::UnsupportedProfile(checkpoint.bootstrap.profile));
     }
@@ -632,7 +663,7 @@ pub fn extend_light_checkpoint_bytes_at_time(
         new_headers_u32le,
         MAX_EXTENSION_COMPRESSED_BYTES,
         MAX_EXTENSION_RAW_BYTES,
-        200_000,
+        max_headers,
     )?;
     let (next, appended) =
         extend_checkpoint(checkpoint, &headers).map_err(|e| LightError::Tail(format!("{e:?}")))?;
@@ -2002,6 +2033,74 @@ mod tests {
         assert_eq!(
             sync_reorg.recent_checkpoints[0].tip_height,
             1_827_976 - MAX_ROLLBACK_DEPTH as u32
+        );
+    }
+
+    #[test]
+    fn live_chunk_header_cap_rejected_before_header_verification() {
+        let ckpt_1827840: LightCheckpoint =
+            serde_json::from_str(include_str!("../testdata/checkpoint_1827840.json")).unwrap();
+        let make_dummy_u32le = |count: usize| -> Vec<u8> {
+            let mut buf = Vec::with_capacity(count * 5);
+            for _ in 0..count {
+                buf.extend_from_slice(&1u32.to_le_bytes());
+                buf.push(0xaa);
+            }
+            buf
+        };
+
+        let over = make_dummy_u32le(MAX_LIVE_SYNC_CHUNK_HEADERS + 1);
+        let at = make_dummy_u32le(MAX_LIVE_SYNC_CHUNK_HEADERS);
+
+        // 2,049 frames must fail at the u32le decode cap BEFORE header verification (LightError::Decode, not Tail)
+        let err_ext = extend_light_checkpoint_bytes_at_time_with_max_headers(
+            &ckpt_1827840,
+            &over,
+            Some(1_800_000_000_000),
+            MAX_LIVE_SYNC_CHUNK_HEADERS,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err_ext, LightError::Decode(ref m) if m.contains("header count exceeds cap 2048")),
+            "expected Decode cap error, got: {err_ext}"
+        );
+
+        let mut sync = LightSyncState::from_checkpoint(ckpt_1827840.clone()).unwrap();
+        let err_sync = sync
+            .advance_or_reorg_with_max_headers(
+                &over,
+                Some(1_800_000_000_000),
+                MAX_LIVE_SYNC_CHUNK_HEADERS,
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err_sync, LightError::Decode(ref m) if m.contains("header count exceeds cap 2048")),
+            "expected Decode cap error, got: {err_sync}"
+        );
+
+        // Exact boundary 2,048 frames passes the count cap and reaches header decoding (LightError::Tail)
+        let err_at_ext = extend_light_checkpoint_bytes_at_time_with_max_headers(
+            &ckpt_1827840,
+            &at,
+            Some(1_800_000_000_000),
+            MAX_LIVE_SYNC_CHUNK_HEADERS,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err_at_ext, LightError::Tail(_)),
+            "expected Tail header decode error at exact cap 2048, got: {err_at_ext}"
+        );
+
+        let err_at_sync = sync
+            .advance_or_reorg_with_max_headers(
+                &at,
+                Some(1_800_000_000_000),
+                MAX_LIVE_SYNC_CHUNK_HEADERS,
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err_at_sync, LightError::Tail(_)),
+            "expected Tail header decode error at exact cap 2048, got: {err_at_sync}"
         );
     }
 }

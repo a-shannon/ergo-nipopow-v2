@@ -16,10 +16,10 @@ use ergo_nipopow_v2_core::state_proof::ErgoTxMerkleProof;
 use ergo_nipopow_v2_core::tail::LightCheckpoint;
 
 use crate::{
-    extend_light_checkpoint_bytes_at_time, verify_block_ad_proofs_consensus,
+    extend_light_checkpoint_bytes_at_time_with_max_headers, verify_block_ad_proofs_consensus,
     verify_checkpoint_block_state_full, verify_light_certificate, verify_tx_inclusion,
-    LightSyncState, MAX_EXTENSION_RAW_BYTES, MAX_JSON_INPUT_BYTES, PINNED_ZISK_ROOT_VK_PROD128,
-    PROD128_MIN_CONFIRMATIONS,
+    LightSyncState, MAX_EXTENSION_RAW_BYTES, MAX_JSON_INPUT_BYTES, MAX_LIVE_SYNC_CHUNK_HEADERS,
+    PINNED_ZISK_ROOT_VK_PROD128, PROD128_MIN_CONFIRMATIONS,
 };
 
 thread_local! {
@@ -361,9 +361,10 @@ pub unsafe extern "C" fn wasm_verify_light_cert_unsafe_custom_vk(
 }
 
 /// Extend a JSON `LightCheckpoint` with plain raw/gzip Ergo headers (zero STARK),
-/// enforcing strict `V2Production128` profile admission and future timestamp drift
+/// enforcing strict `V2Production128` profile admission, future timestamp drift
 /// (`<= now_ms + 20 min` when `now_ms > 0`; pass `0` only for explicit offline replay;
-/// negative `now_ms` is rejected fail-closed).
+/// negative `now_ms` is rejected fail-closed), and EIP-0054's `MAX_LIVE_SYNC_CHUNK_HEADERS`
+/// (`2,048`) per-call header ceiling before header verification on live calls (`now_ms > 0`).
 #[no_mangle]
 pub unsafe extern "C" fn wasm_extend_tail_at_time(
     ckpt_ptr: *const u8,
@@ -389,8 +390,17 @@ pub unsafe extern "C" fn wasm_extend_tail_at_time(
         Ok(c) => c,
         Err(e) => return set_err(format!("checkpoint json: {e}")),
     };
-    let clock = if now_ms > 0 { Some(now_ms) } else { None };
-    let (next, hdrs) = match extend_light_checkpoint_bytes_at_time(&ckpt, ext_bytes, clock) {
+    let (clock, max_headers) = if now_ms > 0 {
+        (Some(now_ms), MAX_LIVE_SYNC_CHUNK_HEADERS)
+    } else {
+        (None, 200_000)
+    };
+    let (next, hdrs) = match extend_light_checkpoint_bytes_at_time_with_max_headers(
+        &ckpt,
+        ext_bytes,
+        clock,
+        max_headers,
+    ) {
         Ok(v) => v,
         Err(e) => return set_err(e.to_string()),
     };
@@ -452,6 +462,9 @@ pub unsafe extern "C" fn wasm_init_sync_state(ckpt_ptr: *const u8, ckpt_len: usi
 
 /// Advance or reorg a `LightSyncState` against a candidate `.u32le` header batch using
 /// heaviest-total-work fork choice within the 128-block bounded rollback window.
+/// Enforces EIP-0054's `MAX_LIVE_SYNC_CHUNK_HEADERS` (`2,048`) ceiling before header
+/// verification on live calls (`now_ms > 0`); offline replay (`now_ms == 0`) retains the
+/// full extension ceiling.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_advance_or_reorg_at_time(
     sync_ptr: *const u8,
@@ -475,8 +488,12 @@ pub unsafe extern "C" fn wasm_advance_or_reorg_at_time(
         Ok(s) => s,
         Err(e) => return set_err(format!("sync state json: {e}")),
     };
-    let clock = if now_ms > 0 { Some(now_ms) } else { None };
-    let step = match sync.advance_or_reorg(ext_bytes, clock) {
+    let (clock, max_headers) = if now_ms > 0 {
+        (Some(now_ms), MAX_LIVE_SYNC_CHUNK_HEADERS)
+    } else {
+        (None, 200_000)
+    };
+    let step = match sync.advance_or_reorg_with_max_headers(ext_bytes, clock, max_headers) {
         Ok(v) => v,
         Err(e) => return set_err(e.to_string()),
     };
@@ -543,17 +560,22 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
         Ok(f) => f,
         Err(e) => return set_err(format!("fixture json: {e}")),
     };
-    let clock = match fix.now_ms {
+    let (clock, max_headers) = match fix.now_ms {
         Some(v) if v < 0 => return set_err("fixture now_ms cannot be negative"),
-        Some(v) if v > 0 => Some(v),
-        _ if fix.ignore_clock => None,
+        Some(v) if v > 0 => (Some(v), MAX_LIVE_SYNC_CHUNK_HEADERS),
+        _ if fix.ignore_clock => (None, 200_000),
         _ => {
             return set_err(
                 "live state proof requires positive now_ms for +20 min clock drift check (or explicit ignore_clock: true for offline fixture replay)",
             );
         }
     };
-    let (next, hdrs) = match extend_light_checkpoint_bytes_at_time(&ckpt, ext_bytes, clock) {
+    let (next, hdrs) = match extend_light_checkpoint_bytes_at_time_with_max_headers(
+        &ckpt,
+        ext_bytes,
+        clock,
+        max_headers,
+    ) {
         Ok(v) => v,
         Err(e) => return set_err(e.to_string()),
     };
