@@ -19,6 +19,14 @@ All **1,827,840 canonical Ergo mainnet headers** (tip `20ed709e5e9ba0d40fa941b2d
 - **Proof A — ZisK `v1.4.0-alpha`** (`RV64IMA`, `Goldilocks^3`, 256-bit `BLAKE3`, DEEP-ALI + **STIR `--minimal`**): **`245.96 KiB` (`251,864 B`)**, verified on pure CPU in **`2 ms`**. Full 7-year genesis-to-STIR run completed in **`27 min 03 s`** on `2× RTX 5090`. All 3 recursive guest ROM roots (`leaf-segment`, `agg-l1`, `agg-root`) reproduce bit-for-bit from source via `scripts/verify_reproducible_vks.sh` and `docker/reproducible-zisk-vks.Dockerfile`.
 - **Proof B — OpenVM `v2.1.0`** (`RV32IM`, `BabyBear^4`, `Poseidon2`, **SWIRL/WHIR**, zkSecurity audited & partially Lean-verified [RV32IM/memory/SHA-2 circuits], **100-bit proven RBR security** via OpenVM `v2.1.0` default `*_with_100_bits_security` parameters as independent defense-in-depth alongside 128-bit ZisK): **`533.5 KiB` (`546,289 B`)**. Full verification of BOTH halves runs in `host-aggregator verify-cert`; the lightweight `wasm32` verifier (`ergo-nipopow-v2-light`) verifies the ZisK STIR half only and explicitly reports `openvm_half_verified = false`.
 
+### What's New in `v0.4.7` (Independent Community Review Hardening — Zero VK Changes)
+
+Following independent boundary and rollback-ring review feedback (with zero changes to `crates/ergo-nipopow-v2-core/`, `guests/`, or `guests-zisk/`, keeping all `v0.4.0` mainnet certificates and reproducible VKs bit-for-bit identical):
+
+- **Strict Single-Member Gzip Enforcement:** Switched `decompress_if_gzip_bounded` to `flate2::bufread::GzDecoder` and rejected trailing bytes and concatenated multi-member gzip streams, eliminating parser differentials while maintaining bounded inflation (`12/16 MiB` cert, `8/16 MiB` tail).
+- **Live WASM `<= 2,048`-Header Cap Before Verification:** Enforced `MAX_LIVE_SYNC_CHUNK_HEADERS = 2,048` before header decoding/PoW verification on all live WASM continuation entrypoints (`now_ms > 0` in `wasm_extend_tail_at_time`, `wasm_advance_or_reorg_at_time`, and `wasm_verify_live_state_proof`), matching `syncCheckpointChunked` while preserving larger offline replay batches (`now_ms == 0` / `ignore_clock: true`).
+- **Independent Cap & Rollback-Ring Regression Suite:** Added `crates/ergo-nipopow-v2-light/tests/review_caps_ring.rs` (contributed by `odiseus` under `MIT OR Apache-2.0`) covering exact `cap` / `cap + 1` boundaries, `1 GiB` gzip bomb rejection, single-member gzip enforcement, header frame bounds, and exact `tip-128..tip` (`129`-checkpoint) rollback ring + anchor eligibility (`28/28` workspace tests passing).
+
 ### What's New in `v0.4.4`–`v0.4.6` (Multi-Model Collaborative Audit Hardening — Zero VK Changes)
 
 Following a second independent blind 3-model audit (Gemini 4 Neon, Claude Fable 5.2, ChatGPT `gpt-6-sol` Daybreak Blue; `0 CRITICAL`, `crates/ergo-nipopow-v2-core/src/` untouched so all `v0.4.0` reproducible VKs remain 100% identical):
