@@ -663,7 +663,7 @@ export async function fetchLiveBlockProofBundle(
   }
   if (checkpointTipHeight - targetHeight + 2 > MAX_HEADER_CHAIN_LEN) {
     throw new Error(
-      `Target height ${targetHeight} exceeds max descending header chain window (${MAX_HEADER_CHAIN_LEN} headers behind tip ${checkpointTipHeight})`
+      `Target height ${targetHeight} requires ${checkpointTipHeight - targetHeight + 2} headers including the tip and the target's parent (maximum ${MAX_HEADER_CHAIN_LEN} headers, ${MAX_HEADER_CHAIN_LEN - 2} blocks behind tip ${checkpointTipHeight})`
     );
   }
   const confirmations = checkpointTipHeight - targetHeight;

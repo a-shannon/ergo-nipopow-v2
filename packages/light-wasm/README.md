@@ -5,8 +5,8 @@ Zero-dependency strict `V2Production128` Ergo NiPoPoW V2 WebAssembly light-clien
 - **Zero runtime npm dependencies, zero prover SDK, zero JS WASM imports.**
 - **Prebuilt `.wasm` included in the npm tarball:** `@ergo-nipopow-v2/light-wasm/ergo_nipopow_v2_light.wasm` (~840–865 KiB compressed in the npm tarball, built with `cargo build --locked` from source in CI with npm `--provenance` attestation — no Rust toolchain needed to install and run).
 - **Pinned `v0.4.0` ZisK STIR verifying key by default:** `verifyCert` refuses custom VKs unless explicitly opting into `verifyCertUnsafeCustomVk` (`vk_pinned: false`), and explicitly reports `openvm_half_verified: false` for Dual containers.
-- **Bounded streaming continuation, live WASM batch cap & 128-block fork-choice rollback:** `syncCheckpointChunked` fetches, verifies, and discards headers in bounded chunks (`<= 2,048` headers, enforcing Ergo's `+20 min` future-timestamp drift guard by default via `Date.now()`), live WASM continuation calls (`now_ms > 0`) enforce the same `<= 2,048`-header ceiling before header decoding/PoW verification, gzip decoding enforces single-member streams with zero trailing bytes, and `initSyncState` / `advanceOrReorg` supports heaviest-work reorgs within a 128-block rollback ring.
-- **Panic-free, depth-bounded Ergo AVL+ `ADProofs` & Tx Merkle verification:** `verifyCheckpointBlockState` supports chains up to `8,192` headers behind tip, handles external `dataInputs` (`Some(_)` required) and surviving intra-block `dataInputs` (`None` permitted strictly when authenticated by `created_boxes` and `curr_header.state_root`; ephemeral created+read+spent intra-block `dataInputs` require full `transactionsRoot` authentication), enforces `k_0 = 64` confirmations by default, and reports both `confirmed_k0` (standard PoW fork-choice depth) and `mature_exact_tail` (stateless 128-bit exact-tail maturity guard, ~3,854 blocks).
+- **Bounded streaming continuation, live WASM batch cap & 128-block fork-choice rollback:** `syncCheckpointChunked` fetches, verifies, and discards headers in bounded chunks (`<= 2,048` headers, enforcing Ergo's `+20 min` future-timestamp drift guard by default via `Date.now()`), live WASM continuation calls (`now_ms > 0`) enforce the same `<= 2,048`-header ceiling before header decoding/PoW verification, gzip decoding enforces single-member streams with zero trailing bytes, and `initSyncState` creates a `LightSyncState` with a separate anchor and room for the tip plus 128 ancestors. Pass the string returned by `initSyncState` as `syncStateJson` to `syncCheckpointChunked`. Persist the resulting `sync_state_json` and `checkpoint_json` together. Without `syncStateJson`, the sync result can contain a null `sync_state_json`. At equal height, `syncCheckpointChunked` reports a mismatch between available tip IDs without fetching a competing branch. Supply headers linked to a retained ancestor or the anchor to `advanceOrReorg`, or repeat cold verification. Greater cumulative work wins. At equal work, the smaller `tip_id` wins.
+- **Panic-free, depth-bounded Ergo AVL+ `ADProofs` & Tx Merkle verification:** `verifyCheckpointBlockState` accepts at most `8,192` descending headers including the tip and the target's parent (target height at least `2`, at most `8,190` blocks behind the tip), handles external `dataInputs` (`Some(_)` required) and surviving intra-block `dataInputs` (`None` permitted strictly when authenticated by `created_boxes` and `curr_header.state_root`; ephemeral created+read+spent intra-block `dataInputs` require full `transactionsRoot` authentication), enforces `k_0 = 64` confirmations by default, and reports both `confirmed_k0` (standard PoW fork-choice depth) and `mature_exact_tail` (stateless 128-bit exact-tail maturity guard, ~3,854 blocks).
 
 ## Install
 
@@ -15,6 +15,8 @@ npm install @ergo-nipopow-v2/light-wasm
 ```
 
 ## Minimal Wallet / dApp Usage (Node.js >= 18 & Browsers)
+
+The 2,048-header limit applies to one live continuation batch. `syncCheckpointChunked` also limits the total catch-up request to 250,000 headers by default. For a longer gap, request smaller spans or use a newer verified checkpoint. For untrusted downloads, use a streaming response reader. The `arrayBuffer()` fallback reads the entire body before checking its actual length, so the byte limit alone does not bound peak memory.
 
 ```js
 import { readFileSync } from "node:fs";
@@ -38,6 +40,9 @@ const wasmBytes = readFileSync(
 const client = await NiPoPoWV2Wasm.load(wasmBytes);
 
 // 2. Cold-verify 128-bit certificate + exact tail once against pinned v0.4.0 VK; persist 5.6 KiB checkpoint
+// The default query height (1,823,986) belongs to this snapshot.
+// For another snapshot, pass an explicit third argument to verifyCert.
+// Use a common query height accepted by all candidates you compare.
 const cold = client.verifyCert(certGzBytes, tailGzBytes);
 
 // 3. Catch up in bounded chunks (<= 2,048 headers/chunk, +20 min clock guard enabled by default)
@@ -46,8 +51,8 @@ const synced = await syncCheckpointChunked(client, "https://node.ergo.watch", co
   syncStateJson: client.initSyncState(cold.checkpoint_json),
 });
 
-// 4. Verify any k_0-confirmed (>= 64 confirmations) or 128-bit exact-tail mature (~3,854 conf) block
-//    within 8,192 blocks of the synced tip
+// 4. Check a block at least 64 and at most 8,190 blocks behind the tip (height >= 2).
+//    Read mature_exact_tail separately. The confirmation count alone does not establish it.
 const targetHeight = synced.tip_height - 64;
 const bundle = await fetchLiveBlockProofBundle(
   "https://node.ergo.watch",

@@ -467,9 +467,9 @@ impl LightSyncState {
         Ok((cur, ring))
     }
 
-    /// Advance the active tip or switch to a strictly heavier valid competing fork whose
-    /// parent is `anchor` or any retained ancestor within the bounded rollback window
-    /// (`MAX_ROLLBACK_DEPTH = 128` blocks, up to `129` retained checkpoints).
+    /// Advance the active tip or compare a valid branch starting at a retained ancestor
+    /// or the separate `anchor`. Prefer greater cumulative work, then the smaller `tip_id`.
+    /// The ring holds up to `129` checkpoints (the tip and `128` prior ancestors).
     ///
     /// Note: The `200,000`-header decode ceiling (still strictly bounded by
     /// `MAX_EXTENSION_COMPRESSED_BYTES = 16 MiB` / `MAX_EXTENSION_RAW_BYTES = 32 MiB`, i.e.,
