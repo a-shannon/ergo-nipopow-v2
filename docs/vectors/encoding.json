@@ -1,0 +1,280 @@
+{
+ "positiveVLQ": [
+  {
+   "unsigned": 0,
+   "asSigned": 0,
+   "vlq": "00"
+  },
+  {
+   "unsigned": 127,
+   "asSigned": 127,
+   "vlq": "7f"
+  },
+  {
+   "unsigned": 128,
+   "asSigned": 128,
+   "vlq": "8001"
+  },
+  {
+   "unsigned": 16384,
+   "asSigned": 16384,
+   "vlq": "808001"
+  },
+  {
+   "unsigned": 2147483647,
+   "asSigned": 2147483647,
+   "vlq": "ffffffff07"
+  },
+  {
+   "unsigned": "9223372036854775807",
+   "asSigned": "9223372036854775807",
+   "vlq": "ffffffffffffffff7f"
+  },
+  {
+   "unsigned": "9223372036854775808",
+   "asSigned": "-9223372036854775808",
+   "vlq": "80808080808080808001"
+  },
+  {
+   "unsigned": "18446744073709551615",
+   "asSigned": -1,
+   "vlq": "ffffffffffffffffff01"
+  }
+ ],
+ "invalidVLQ": [
+  "8000",
+  "8100",
+  "80808080808080808002",
+  "80808080808080808080"
+ ],
+ "frameTests": [
+  {
+   "prefixHex": "00000000",
+   "zeroPayloadBytes": 0,
+   "framingOnly": false
+  },
+  {
+   "prefixHex": "01000000",
+   "zeroPayloadBytes": 1,
+   "framingOnly": true
+  },
+  {
+   "prefixHex": "02020000",
+   "zeroPayloadBytes": 514,
+   "framingOnly": true
+  },
+  {
+   "prefixHex": "03020000",
+   "zeroPayloadBytes": 515,
+   "framingOnly": false
+  },
+  {
+   "prefixHex": "010000",
+   "zeroPayloadBytes": 0,
+   "framingOnly": false
+  },
+  {
+   "prefixHex": "0a000000",
+   "zeroPayloadBytes": 1,
+   "framingOnly": false
+  },
+  {
+   "prefixHex": "01000000",
+   "zeroPayloadBytes": 2,
+   "framingOnly": false
+  }
+ ],
+ "difficulty": {
+  "roundTrips": [
+   {
+    "input": 1,
+    "encoded": "01010000",
+    "decoded": 1
+   },
+   {
+    "input": 127,
+    "encoded": "017f0000",
+    "decoded": 127
+   },
+   {
+    "input": 128,
+    "encoded": "02008000",
+    "decoded": 128
+   },
+   {
+    "input": 255,
+    "encoded": "0200ff00",
+    "decoded": 255
+   },
+   {
+    "input": 256,
+    "encoded": "02010000",
+    "decoded": 256
+   },
+   {
+    "input": 300,
+    "encoded": "02012c00",
+    "decoded": 300
+   },
+   {
+    "input": 600,
+    "encoded": "02025800",
+    "decoded": 600
+   },
+   {
+    "input": 8388607,
+    "encoded": "037fffff",
+    "decoded": 8388607
+   },
+   {
+    "input": 8388608,
+    "encoded": "04008000",
+    "decoded": 8388608
+   },
+   {
+    "input": 8388609,
+    "encoded": "04008000",
+    "decoded": 8388608
+   },
+   {
+    "input": 1250999896491,
+    "encoded": "06012345",
+    "decoded": 1250993111040
+   },
+   {
+    "input": 1199990374400,
+    "encoded": "06011765",
+    "decoded": 1199990374400
+   },
+   {
+    "input": 122702199259136,
+    "encoded": "066f98d5",
+    "decoded": 122702199259136
+   },
+   {
+    "input": "18446744073709551616",
+    "encoded": "09010000",
+    "decoded": "18446744073709551616"
+   }
+  ],
+  "preservedField": "01010001",
+  "preservedDifficulty": 1,
+  "reject": [
+   "00000000",
+   "01000001",
+   "01810000",
+   "0a010000",
+   "ff123456"
+  ]
+ },
+ "largestAdmissibleQInput": "12297829382473034411",
+ "firstGridOverflow": "12297829382473034412",
+ "legacy": [
+  {
+   "j": 2048,
+   "difficulty": 1199990374400,
+   "timestamp": 238080000,
+   "anchors": [
+    [
+     1024,
+     122880000,
+     1199990374400
+    ]
+   ],
+   "Bj": 1279989021588,
+   "gridCeil": 1307547050780
+  },
+  {
+   "j": 9216,
+   "difficulty": 1199990374400,
+   "timestamp": 1098240000,
+   "anchors": [
+    [
+     1024,
+     122880000,
+     1199990374400
+    ],
+    [
+     2048,
+     245760000,
+     1199990374400
+    ],
+    [
+     3072,
+     368640000,
+     1199990374400
+    ],
+    [
+     4096,
+     491520000,
+     1199990374400
+    ],
+    [
+     5120,
+     614400000,
+     1199990374400
+    ],
+    [
+     6144,
+     737280000,
+     1199990374400
+    ],
+    [
+     7168,
+     860160000,
+     1199990374400
+    ],
+    [
+     8192,
+     983040000,
+     1199990374400
+    ]
+   ],
+   "Bj": 1239989697997,
+   "gridCeil": 1307547050780
+  }
+ ],
+ "nEvolution": [
+  {
+   "height": 417791,
+   "N": 67108864
+  },
+  {
+   "height": 417792,
+   "N": 67108864
+  },
+  {
+   "height": 614399,
+   "N": 67108864
+  },
+  {
+   "height": 614400,
+   "N": 70464240
+  },
+  {
+   "height": 665599,
+   "N": 70464240
+  },
+  {
+   "height": 665600,
+   "N": 73987410
+  },
+  {
+   "height": 1827840,
+   "N": 216430305
+  },
+  {
+   "height": 4198399,
+   "N": 2041852050
+  },
+  {
+   "height": 4198400,
+   "N": 2143944600
+  },
+  {
+   "height": 4250000,
+   "N": 2143944600
+  }
+ ],
+ "Msha256": "2726b4528192693660143c265d1fa90e4c62ab5e5c7d996f2db929b628e9a452"
+}

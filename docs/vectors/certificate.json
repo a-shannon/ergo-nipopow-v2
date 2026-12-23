@@ -1,0 +1,164 @@
+{
+ "ziskStirCertGz": {
+  "bytes": 5807451,
+  "sha256": "562cfa2100c6a1d74f09c669021d0d01bc2a6cdb2b4d3a34e2b042c0467c3767",
+  "magic": "4e5056324d4d5231",
+  "backend": 1,
+  "statementAt": 12,
+  "statementBytes": 737,
+  "statementSha256": "e7981fbc64af4abdd38292792584f1d9850ee6fb293f12c27f2dead07a55edbc",
+  "proofLengthAt": 749,
+  "proofAt": 757,
+  "proofBytes": 251864,
+  "proofSha256": "07c8140c333b7037a283476da7218b59f2b80769d05e572072b32a5024be89be",
+  "envelope": {
+   "zisk": {
+    "bytes": 251864,
+    "sha256": "07c8140c333b7037a283476da7218b59f2b80769d05e572072b32a5024be89be",
+    "flatBytes": 251824,
+    "publics": 68,
+    "program": [
+     "11772000642296811191",
+     "2917608110684279903",
+     "7269122849900466967",
+     "12697094355253129467"
+    ],
+    "digestWords": [
+     3156187367,
+     3175788388,
+     2039644883,
+     3656483877,
+     4226158213,
+     3255975721,
+     3505007999,
+     3169670522
+    ],
+    "bodyOffset": 560,
+    "bodyBytes": 251224,
+    "bodyFirstWord": "0100ffffffffffff",
+    "bodySha256": "ebbd7c22fa90351348408a3c85181a8b6915f70b6dc6e3009acf5ebd156fa9ca",
+    "setupOffset": 251784,
+    "setup": [
+     "12858410571421223333",
+     "7366065819410512846",
+     "4168917461533729924",
+     "17247924614817440033"
+    ],
+    "tagOffset": 251816,
+    "tag": 2,
+    "seedTrailer": "deb054d25b693062826a94e16721ea015733f8ce7bb9d9cccacd1eed642fe5555a49534b53454544",
+    "form": 1
+   }
+  },
+  "leavesCountAt": 252621,
+  "records": 13353,
+  "first": {
+   "record": 0,
+   "offset": 252629,
+   "height": 29404,
+   "work_lo": "3546753016038162432",
+   "work_hi": "3546902519554768896",
+   "raw_header_bytes": 279,
+   "raw_header_sha256": "479839a32b95ec568f2709ae0ae2b7ff760ad34aeb9cca35add1314b22fcb64b",
+   "leafHash": "bd706ea331a10ee8bc64ec1d8cb8242ed73a53b2dc0f48d19b8d4a53a8892e52"
+  },
+  "last": {
+   "record": 13352,
+   "offset": 3789123,
+   "height": 1827840,
+   "work_lo": "2746808734250912710656",
+   "work_hi": "2746808805241252741120",
+   "raw_header_bytes": 220,
+   "raw_header_sha256": "fca4097de8266c8525a84f323ebf9b0ac6a5e7f7401aaf91590bbc2d527d0138",
+   "leafHash": "8cd002393a89790faa437375c027576e948a9b1366fec28fd58fe764512954f7"
+  },
+  "siblingsCountAt": 3789387,
+  "siblings": 63061,
+  "untouchedCountAt": 5807347,
+  "untouched": 3
+ },
+ "dualCertGz": {
+  "bytes": 6335262,
+  "sha256": "ed4f741ef4bf94c11bfed61d4f26500e60ef9b7d522fd77541009b660cd36356",
+  "magic": "4e5056324d4d5231",
+  "backend": 2,
+  "statementAt": 12,
+  "statementBytes": 737,
+  "statementSha256": "e7981fbc64af4abdd38292792584f1d9850ee6fb293f12c27f2dead07a55edbc",
+  "proofLengthAt": 749,
+  "proofAt": 757,
+  "proofBytes": 798178,
+  "proofSha256": "da5eba18dfd594a08d3703197e7680a2f725e616172358c6e969fb44624476f2",
+  "envelope": {
+   "ziskLengthAt": 0,
+   "ziskAt": 4,
+   "openvmLengthAt": 251868,
+   "openvmAt": 251872,
+   "openvmBytes": 546306,
+   "openvmSha256": "76a61d148d866f9caf6a010808f6064296bc2aed42f242eb894b01bd3cbb72e5",
+   "zisk": {
+    "bytes": 251864,
+    "sha256": "07c8140c333b7037a283476da7218b59f2b80769d05e572072b32a5024be89be",
+    "flatBytes": 251824,
+    "publics": 68,
+    "program": [
+     "11772000642296811191",
+     "2917608110684279903",
+     "7269122849900466967",
+     "12697094355253129467"
+    ],
+    "digestWords": [
+     3156187367,
+     3175788388,
+     2039644883,
+     3656483877,
+     4226158213,
+     3255975721,
+     3505007999,
+     3169670522
+    ],
+    "bodyOffset": 560,
+    "bodyBytes": 251224,
+    "bodyFirstWord": "0100ffffffffffff",
+    "bodySha256": "ebbd7c22fa90351348408a3c85181a8b6915f70b6dc6e3009acf5ebd156fa9ca",
+    "setupOffset": 251784,
+    "setup": [
+     "12858410571421223333",
+     "7366065819410512846",
+     "4168917461533729924",
+     "17247924614817440033"
+    ],
+    "tagOffset": 251816,
+    "tag": 2,
+    "seedTrailer": "deb054d25b693062826a94e16721ea015733f8ce7bb9d9cccacd1eed642fe5555a49534b53454544",
+    "form": 1
+   }
+  },
+  "leavesCountAt": 798935,
+  "records": 13312,
+  "first": {
+   "record": 0,
+   "offset": 798943,
+   "height": 37521,
+   "work_lo": "4718259277658062848",
+   "work_hi": "4718388810231054336",
+   "raw_header_bytes": 280,
+   "raw_header_sha256": "6f17a0f7af5f28756cfdf8ac87fe84377f21443b595821b307cdcc55162d36f5",
+   "leafHash": "b09879d7a4822129960ce4c7021ce7559eeb70efaf75c7ff8146b6c4c3d3e17b"
+  },
+  "last": {
+   "record": 13311,
+   "offset": 4323014,
+   "height": 1827832,
+   "work_lo": "2746808166328192466944",
+   "work_hi": "2746808237318532497408",
+   "raw_header_bytes": 220,
+   "raw_header_sha256": "dfaade3e64202ed233267147792d5a39dc6e4b9d0899dfff658decccf0164bdc",
+   "leafHash": "74a251c52c1ce9ca7fdd31fb41f1d342116f0b0a4171e805194515b20a2c729e"
+  },
+  "siblingsCountAt": 4323278,
+  "siblings": 62871,
+  "untouchedCountAt": 6335158,
+  "untouched": 3
+ }
+}

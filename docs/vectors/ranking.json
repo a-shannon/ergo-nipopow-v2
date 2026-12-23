@@ -1,0 +1,85 @@
+{
+ "queryHeight": 1823986,
+ "candidates": [
+  {
+   "label": "A",
+   "query": 1823986,
+   "work": 10,
+   "id": "0101010101010101010101010101010101010101010101010101010101010101"
+  },
+  {
+   "label": "B",
+   "query": 1823986,
+   "work": 10,
+   "id": "0202020202020202020202020202020202020202020202020202020202020202"
+  },
+  {
+   "label": "C",
+   "query": 1823986,
+   "work": 10,
+   "id": "0101010101010101010101010101010101010101010101010101010101010101"
+  },
+  {
+   "label": "D",
+   "query": 1823986,
+   "work": 11,
+   "id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+  },
+  {
+   "label": "E",
+   "query": 1823985,
+   "work": 20,
+   "id": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+ ],
+ "selections": [
+  {
+   "order": [
+    "A",
+    "B"
+   ],
+   "selected": "A"
+  },
+  {
+   "order": [
+    "B",
+    "A"
+   ],
+   "selected": "A"
+  },
+  {
+   "order": [
+    "A",
+    "C"
+   ],
+   "selected": "A"
+  },
+  {
+   "order": [
+    "C",
+    "A"
+   ],
+   "selected": "C"
+  },
+  {
+   "order": [
+    "B",
+    "D"
+   ],
+   "selected": "D"
+  },
+  {
+   "order": [
+    "E",
+    "A"
+   ],
+   "selected": "A"
+  },
+  {
+   "order": [
+    "E"
+   ],
+   "selected": null
+  }
+ ]
+}

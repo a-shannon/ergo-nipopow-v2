@@ -1,0 +1,306 @@
+[
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 0,
+  "remove": "4e",
+  "insert": "5a",
+  "reason": "magic",
+  "error": "invalid V2Certificate magic"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 8,
+  "remove": "01000000",
+  "insert": "00000000",
+  "reason": "backend ordinal 0: OpenVM alone",
+  "error": "unsupported backend"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 12,
+  "remove": "02000000",
+  "insert": "00000000",
+  "reason": "profile ordinal 0: V2Production",
+  "error": "unsupported profile V2Production:"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 12,
+  "remove": "02000000",
+  "insert": "01000000",
+  "reason": "profile ordinal 1: V2LegacyR15",
+  "error": "unsupported profile V2LegacyR15:"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 12,
+  "remove": "02000000",
+  "insert": "03000000",
+  "reason": "profile ordinal 3: unknown",
+  "error": "expected variant index 0 <= i < 3"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 168,
+  "remove": "0900000000000000",
+  "insert": "0a00000000000000",
+  "reason": "number of anchors",
+  "error": "certificate bincode"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 748,
+  "remove": "01",
+  "insert": "00",
+  "reason": "sampled_eligible = 0",
+  "error": "statement digest mismatch"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 748,
+  "remove": "01",
+  "insert": "02",
+  "reason": "sampled_eligible = 2: not a boolean",
+  "error": "invalid u8 while decoding bool"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 749,
+  "remove": "d8d7030000000000",
+  "insert": "ffffffffffffffff",
+  "reason": "length of the structural proof",
+  "error": "certificate bincode"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 749,
+  "remove": "d8d703000000000001000000000000004400000000000000",
+  "insert": "e0d7030000000000000000000000000045000000000000000100000000000000",
+  "reason": "first word 0: uncompressed FRI",
+  "error": "uncompressed FRI stage is refused"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 765,
+  "remove": "4400000000000000",
+  "insert": "4500000000000000",
+  "reason": "number of public words",
+  "error": "decode_saved failed"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 773,
+  "remove": "b78ec5a3368c5ea3",
+  "insert": "0000000000000000",
+  "reason": "program key",
+  "error": "not the expected one"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 805,
+  "remove": "e7981fbc00000000",
+  "insert": "0000000000000000",
+  "reason": "statement digest in the outputs",
+  "error": "STARK verification failed: STARK verification failed"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 1309,
+  "remove": "0000000000000000",
+  "insert": "0000000001000000",
+  "reason": "output above 32 bits",
+  "error": "does not fit in u32"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 1317,
+  "remove": "0100ffffffffffff",
+  "insert": "0000000000000000",
+  "reason": "first word of the multiproof",
+  "error": "STARK verification failed: STARK verification failed"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 1325,
+  "remove": "ffd9bf648b513bd9",
+  "insert": "01000000ffffffff",
+  "reason": "word of the multiproof out of range",
+  "error": "STARK verification failed: STARK verification failed"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 252541,
+  "remove": "a589b0b5494072b2",
+  "insert": "0000000000000000",
+  "reason": "setup key in the file: the STARK stays valid, the draws change",
+  "error": "CoordinateNotCovered"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 252573,
+  "remove": "0200000000000000",
+  "insert": "0000000000000000",
+  "reason": "hash family 0",
+  "error": "hash family must be blake3"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 252581,
+  "remove": "de",
+  "insert": "df",
+  "reason": "seed words: the STARK stays valid, the draws change",
+  "error": "CoordinateNotCovered"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 252621,
+  "remove": "2934000000000000",
+  "insert": "ffffffffffffffff",
+  "reason": "number of records",
+  "error": "certificate bincode"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 5807451,
+  "remove": "",
+  "insert": "00",
+  "reason": "one more byte at the end",
+  "error": "Slice had bytes remaining"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 5807450,
+  "remove": "eb",
+  "insert": "ea",
+  "reason": "last byte: a hash of the header tree",
+  "error": "Mmr(RootMismatch)"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 252633,
+  "remove": "0000009b139938310000000000000000",
+  "insert": "ffffff9a0c2139310000000000000000",
+  "reason": "work_lo of the first record",
+  "error": "CoordinateNotCovered"
+ },
+ {
+  "artifact": "ziskStirCertGz",
+  "offset": 252951,
+  "remove": "70",
+  "insert": "71",
+  "reason": "proof of work of a version 1 header",
+  "error": "Pow(Equation)"
+ },
+ {
+  "artifact": "dualCertGz",
+  "offset": 757,
+  "remove": "0003d7d8",
+  "insert": "00000000",
+  "reason": "length 0 of the ZisK proof",
+  "error": "EmptyZiskProof"
+ },
+ {
+  "artifact": "dualCertGz",
+  "offset": 252625,
+  "remove": "00085602",
+  "insert": "00000000",
+  "reason": "length 0 of the OpenVM proof",
+  "error": "EmptyOpenVmProof"
+ },
+ {
+  "artifact": "dualCertGz",
+  "offset": 252629,
+  "remove": "7b",
+  "insert": "20",
+  "reason": "OpenVM bytes: not verified here, but the draws change",
+  "error": "CoordinateNotCovered"
+ },
+ {
+  "artifact": "dualCertGz",
+  "offset": 6335262,
+  "remove": "",
+  "insert": "00",
+  "reason": "one more byte at the end",
+  "error": "Slice had bytes remaining"
+ },
+ {
+  "artifact": "dualCertGz",
+  "offset": 6335261,
+  "remove": "f7",
+  "insert": "f6",
+  "reason": "last byte: a hash of the header tree",
+  "error": "Mmr(RootMismatch)"
+ },
+ {
+  "artifact": "dualCertGz",
+  "offset": 798947,
+  "remove": "0000008bd09f7a410000000000000000",
+  "insert": "ffffffb19f157b410000000000000000",
+  "reason": "work_lo of the first record",
+  "error": "CoordinateNotCovered"
+ },
+ {
+  "artifact": "dualCertGz",
+  "offset": 799266,
+  "remove": "69",
+  "insert": "68",
+  "reason": "proof of work of a version 1 header",
+  "error": "Pow(Equation)"
+ },
+ {
+  "artifact": "tailGz",
+  "offset": 0,
+  "remove": "dc000000",
+  "insert": "00000000",
+  "reason": "frame length 0",
+  "error": "invalid Ergo header length 0"
+ },
+ {
+  "artifact": "tailGz",
+  "offset": 0,
+  "remove": "dc000000",
+  "insert": "03020000",
+  "reason": "frame length 515",
+  "error": "invalid Ergo header length 515"
+ },
+ {
+  "artifact": "tailGz",
+  "offset": 0,
+  "remove": "dc000000046e97a4d1f03d81766c2c0b59cf4fadf19a961ee6fe37cfb08f7000eefb61f2e2036b1813d49976420de0773cb9d0b14dfd55ef7cf43fe90d126a8cffdb1af01b05cf033d27610e58caba7075f0bb6a0ea971206d83da3fc91989fbdc3faf0ef992787cbaf55859e6bb0c1096050009f31d24a7ed5863b1b329f6bc0eba1a42011ac8aabfeff1331dff66d82a47c8ccc6e08c08cdf76adf3abed84cbef0ada54ad370c7d8f11daa0652a4aefd876f0000000002eeec374f4e660e117fccbfec79e6fe5cdf44ac508fa228bfc654d2973f9bdc9a5eb087928873152b",
+  "insert": "fd000000016e97a4d1f03d81766c2c0b59cf4fadf19a961ee6fe37cfb08f7000eefb61f2e2036b1813d49976420de0773cb9d0b14dfd55ef7cf43fe90d126a8cffdb1af01b05cf033d27610e58caba7075f0bb6a0ea971206d83da3fc91989fbdc3faf0ef992787cbaf55859e6bb0c1096050009f31d24a7ed5863b1b329f6bc0eba1a42011ac8aabfeff1331dff66d82a47c8ccc6e08c08cdf76adf3abed84cbef0ada54ad370c7d8f11daa0652a4aefd876f00000002eeec374f4e660e117fccbfec79e6fe5cdf44ac508fa228bfc654d2973f9bdc9a02eeec374f4e660e117fccbfec79e6fe5cdf44ac508fa228bfc654d2973f9bdc9a5eb087928873152b00",
+  "reason": "header version 1",
+  "error": "EraVersionMismatch"
+ },
+ {
+  "artifact": "tailGz",
+  "offset": 5,
+  "remove": "6e",
+  "insert": "6f",
+  "reason": "parent ID",
+  "error": "ParentLinkMismatch"
+ },
+ {
+  "artifact": "tailGz",
+  "offset": 182,
+  "remove": "00",
+  "insert": "01",
+  "reason": "unparsedBytes in version 4",
+  "error": "ExtensionNotAllowed"
+ },
+ {
+  "artifact": "tailGz",
+  "offset": 183,
+  "remove": "02",
+  "insert": "04",
+  "reason": "first byte 04 of a compressed point",
+  "error": "InvalidPrefix"
+ },
+ {
+  "artifact": "tailGz",
+  "offset": 216,
+  "remove": "5e",
+  "insert": "5f",
+  "reason": "proof of work of a version 4 header",
+  "error": "Pow(Target)"
+ }
+]

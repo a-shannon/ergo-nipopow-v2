@@ -326,6 +326,16 @@ jobs:
           NPV2_TAIL_U32LE="$PWD/release-assets/tail-1819645-1827840.u32le" \
             cargo test --locked --release -p ergo-nipopow-v2-core --test tail_binds_statement -- --ignored --nocapture
 
+          echo "=== Vectors of docs/NIPOPOW-V2-FORMAT.md ==="
+          node packages/light-wasm/test/format-pow-blocks.mjs
+          gh release download v0.4.0 -R "a-shannon/ergo-nipopow-v2" -D release-assets \
+            -p "*.npv2.bin.gz" -p "*.u32le.gz" -p "zisk-l1-*.tar.gz"
+          NPV2_CERT_BIN="$PWD/release-assets/ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin" \
+          NPV2_TAIL_U32LE="$PWD/release-assets/tail-1819645-1827840.u32le" \
+            cargo test --locked --release -p ergo-nipopow-v2-light --test format_vectors -- --ignored
+          node packages/light-wasm/test/format-vectors.mjs \
+            target/wasm32-unknown-unknown/release/ergo_nipopow_v2_light.wasm release-assets
+
   cold-cpu-verify-mainnet-certificates:
     name: Cold Zero-CUDA CPU Verification of Mainnet 128-Bit Dual Certificates
     runs-on: ubuntu-24.04

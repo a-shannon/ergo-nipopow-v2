@@ -1,0 +1,146 @@
+[
+ {
+  "case": "exact caps",
+  "hex": "1f8b080000000000020a732d4acf0700844a4a2d04000000",
+  "compressedCap": 24,
+  "rawCap": 4,
+  "sha256": "361223a6c44a0a7cbb4f0c22f59e1bf311a7c95e5001ae7b7e5938528671a7f9",
+  "ok": true,
+  "decodedHex": "4572676f"
+ },
+ {
+  "case": "MTIME",
+  "hex": "1f8b080001000000020a732d4acf0700844a4a2d04000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "06737a937062c35afa7c5e149ba0a450fd73180c5352c2f4265971853f9dd210",
+  "ok": true,
+  "decodedHex": "4572676f"
+ },
+ {
+  "case": "OS",
+  "hex": "1f8b0800000000000208732d4acf0700844a4a2d04000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "b1f7402b30858556797e769a5e245672cdacc7e63dfa6530e157f8063bc9a415",
+  "ok": true,
+  "decodedHex": "4572676f"
+ },
+ {
+  "case": "empty member",
+  "hex": "1f8b080000000000020a03000000000000000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "46b50c321b39e89a491b6727a01628c34245605a30beb3e7414c5e01cff90e6e",
+  "ok": true,
+  "decodedHex": ""
+ },
+ {
+  "case": "file name",
+  "hex": "1f8b080800000000020a7800732d4acf0700844a4a2d04000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "9a4aa38e0c0775763c94bd8c692ae691242d3d491e5df368ac2ec43244aa1607",
+  "ok": true,
+  "decodedHex": "4572676f"
+ },
+ {
+  "case": "header check",
+  "hex": "1f8b080200000000020a81ad732d4acf0700844a4a2d04000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "c3fd52335e212563099949c926c828c41d5cf8c4d35680be2db4b1676eb4aded",
+  "ok": true,
+  "decodedHex": "4572676f"
+ },
+ {
+  "case": "wrong header check",
+  "hex": "1f8b080200000000020a80ad732d4acf0700844a4a2d04000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "2d95110b8283ebee80bc0116f4fc2e6ee25f1cd62bc13f9fbe2ec14e945f7d34",
+  "ok": false,
+  "decodedHex": null
+ },
+ {
+  "case": "reserved flag",
+  "hex": "1f8b082000000000020a732d4acf0700844a4a2d04000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "8fca39365a7571f26b962a5ba66a6ae1b7e199cfcc5718cabf11a425e5c9191a",
+  "ok": false,
+  "decodedHex": null
+ },
+ {
+  "case": "wrong CRC32",
+  "hex": "1f8b080000000000020a732d4acf0700854a4a2d04000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "6e4407d1f1347f316ea376cc2e9d28654db4b8bf520fba1375716896ffce4e6c",
+  "ok": false,
+  "decodedHex": null
+ },
+ {
+  "case": "wrong ISIZE",
+  "hex": "1f8b080000000000020a732d4acf0700844a4a2d05000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "c006fa1747342744147bb8ef23347c4f5391ae5df072e40e50b50f52ee5a796f",
+  "ok": false,
+  "decodedHex": null
+ },
+ {
+  "case": "missing trailer byte",
+  "hex": "1f8b080000000000020a732d4acf0700844a4a2d040000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "3a7bfb80ed7e29742449fd69f2a0ec67d0c94f3efe55e395d2e8e9b65bdead01",
+  "ok": false,
+  "decodedHex": null
+ },
+ {
+  "case": "zero padding",
+  "hex": "1f8b080000000000020a732d4acf0700844a4a2d0400000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "20026096dd7bc50919cb5b13b07769c3615bbcc31fd7763cc7b501d887e61d2f",
+  "ok": false,
+  "decodedHex": null
+ },
+ {
+  "case": "second member",
+  "hex": "1f8b080000000000020a732d4acf0700844a4a2d040000001f8b080000000000020a732d4acf0700844a4a2d04000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "36a6eb1185585a32f222acc47d1ace1c2d07fcfabdc3501defda326a050f20a3",
+  "ok": false,
+  "decodedHex": null
+ },
+ {
+  "case": "second empty member",
+  "hex": "1f8b080000000000020a732d4acf0700844a4a2d040000001f8b080000000000020a03000000000000000000",
+  "compressedCap": 256,
+  "rawCap": 16,
+  "sha256": "76b579238c6b6e6b7a7ec5c44d090181f7b0c1cc244d641f3d4615f3c194d4cf",
+  "ok": false,
+  "decodedHex": null
+ },
+ {
+  "case": "input above cap",
+  "hex": "1f8b080000000000020a732d4acf0700844a4a2d04000000",
+  "compressedCap": 23,
+  "rawCap": 16,
+  "sha256": "361223a6c44a0a7cbb4f0c22f59e1bf311a7c95e5001ae7b7e5938528671a7f9",
+  "ok": false,
+  "decodedHex": null
+ },
+ {
+  "case": "output above cap",
+  "hex": "1f8b080000000000020a732d4acf0700844a4a2d04000000",
+  "compressedCap": 256,
+  "rawCap": 3,
+  "sha256": "361223a6c44a0a7cbb4f0c22f59e1bf311a7c95e5001ae7b7e5938528671a7f9",
+  "ok": false,
+  "decodedHex": null
+ }
+]

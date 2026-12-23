@@ -1,0 +1,32 @@
+{
+ "ziskStirCertGz": {
+  "file": "ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin.gz",
+  "url": "https://github.com/a-shannon/ergo-nipopow-v2/releases/download/v0.4.0/ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin.gz",
+  "bytes": 4918630,
+  "sha256": "22aa9e474bda16c32acdd8a0d5cde0c273d85892af078f01f63a88f047ecca2b",
+  "rawBytes": 5807451,
+  "rawSha256": "562cfa2100c6a1d74f09c669021d0d01bc2a6cdb2b4d3a34e2b042c0467c3767"
+ },
+ "dualCertGz": {
+  "file": "ergo-mainnet-1827840-prod128-dual.npv2.bin.gz",
+  "url": "https://github.com/a-shannon/ergo-nipopow-v2/releases/download/v0.4.0/ergo-mainnet-1827840-prod128-dual.npv2.bin.gz",
+  "bytes": 5176961,
+  "sha256": "0455f0be8e3d0526a9b0b5f4c86e6f8a824dc4e0934036d0b683b88de7801ba2",
+  "rawBytes": 6335262,
+  "rawSha256": "ed4f741ef4bf94c11bfed61d4f26500e60ef9b7d522fd77541009b660cd36356"
+ },
+ "tailGz": {
+  "file": "tail-1819645-1827840.u32le.gz",
+  "url": "https://github.com/a-shannon/ergo-nipopow-v2/releases/download/v0.4.0/tail-1819645-1827840.u32le.gz",
+  "bytes": 1360716,
+  "sha256": "753ed8a27a9e4dfbcd262e2eb8c0f75b453e704fb745f31e2dbdeaed9edd40e2",
+  "rawBytes": 1835904,
+  "rawSha256": "b0eb7b08b8b8d281b4cc2382f39da51f78d316c62cd048d52af4d795cadb76f3"
+ },
+ "ziskL1Archive": {
+  "file": "zisk-l1-1827840-prod128-archive.tar.gz",
+  "url": "https://github.com/a-shannon/ergo-nipopow-v2/releases/download/v0.4.0/zisk-l1-1827840-prod128-archive.tar.gz",
+  "bytes": 6900514,
+  "sha256": "9d938e4ccee202bba45a21c9295be96df842d1d87a3c1c31ce20d74e09b0c218"
+ }
+}

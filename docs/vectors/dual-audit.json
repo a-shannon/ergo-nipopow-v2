@@ -1,0 +1,355 @@
+{
+ "tag": "4572676f2d4e69506f506f572d56322f61756469742f76322f3100",
+ "prefixBytes": 798958,
+ "xLengthBE": "00000000000002e1",
+ "piLengthBE": "00000000000c2de2",
+ "auditSeed": "5cfd628f730b840ec45568759723d49207bc998dfb4cce6073d9c39073feac1aee922e2ed4c9a898f377c05dadf8480c57efe5d54d25b941a2144cd8feadfd85",
+ "drawCount": 13748,
+ "uniqueRecords": 13312,
+ "multiplicity": {
+  "1": 12899,
+  "2": 391,
+  "3": 21,
+  "4": 1
+ },
+ "sortedCoordinateSha256": "19aae7e25a1d4069864a7fea6cd50523e4b78edba34a86308f3ba02b538ea974",
+ "emittedMapSha256": "093c929325cd0caa1a46820f5fa61d1f92be3b215c412c26e7a2d458a3581a87",
+ "scales": [
+  {
+   "scale": "635711659129700352",
+   "cutoffRemainder": "268908121915654144",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "00190c8088f29cf2eec3a2cb085e7e6717d39771e6e2c168010639a6f4a9f8969ffeb1db63fe63299dc12826460e3e2b76834d466ea4f6e79b774e0621fc610b",
+    "coordinate": "2746368139903459156235",
+    "record": 12148,
+    "height": 1822221,
+    "work_lo": "2746368093802018635776",
+    "work_hi": "2746368171501533790208"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "c6984f278fba3950b69e451e5dbe6edaf2dc82ca2f2b91949c9f7a804f572d34c896e13053239f8eefb0934466846027d4137474b1d64432a8e714995c4a24ba",
+    "coordinate": "2746543098958405313722",
+    "record": 12612,
+    "height": 1824385,
+    "work_lo": "2746543030124503105536",
+    "work_hi": "2746543115890184945664"
+   }
+  },
+  {
+   "scale": "1271423318259400704",
+   "cutoffRemainder": "268908121915654144",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "b562671c405f2c9059c36242bf421e7ad34bdfb88b09a883858e323a10c68004b239cbfcb865e5eeec4db586540a6bae446b781d958dc5b74e088417ffd3d910",
+    "coordinate": "2746705474666271856912",
+    "record": 13046,
+    "height": 1826434,
+    "work_lo": "2746705462354851659776",
+    "work_hi": "2746705528262165004288"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "b1a1a821c62e34bc895d1b81e1c2efd0ac792dc6392063c388875a6e31f3979646524d5651ddb179fd441eef45fe5e43e178f5fbfca694a802545c0b89e76304",
+    "coordinate": "2746763228963559400196",
+    "record": 13203,
+    "height": 1827232,
+    "work_lo": "2746763168090804977664",
+    "work_hi": "2746763243919475998720"
+   }
+  },
+  {
+   "scale": "2542846636518801408",
+   "cutoffRemainder": "1540331440175054848",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "2736c8bbbc5cacef4d50d9315a6d8cff1ff14b08902763547f5edf8e05c9e476e7469afbc51b39f7cabc56c4af9a3af0aefb538d56871b14eca3f43c91637390",
+    "coordinate": "2744953380569176306576",
+    "record": 10244,
+    "height": 1806098,
+    "work_lo": "2744953282614991519744",
+    "work_hi": "2744953386481477484544"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "b452a3cc0220e60a7c99c190ac55f0d4497a168b71b76f692b27afa10aa23ad90bb1983c5bf852489757bc5c7a4d625daf202cbb79ed4b5781f93619f58a921d",
+    "coordinate": "2744864286985280983581",
+    "record": 10169,
+    "height": 1805226,
+    "work_lo": "2744864237096911503360",
+    "work_hi": "2744864335598144454656"
+   }
+  },
+  {
+   "scale": "5085693273037602816",
+   "cutoffRemainder": "4083178076693856256",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "db13eac3f41160d300574766a0b013799873b7072d4653dccc330c238cc9843c927effbe90656852b9fcba08fcacb00520f6a804c7d48a63baa8f7f4a5fc3487",
+    "coordinate": "2743203651461647709319",
+    "record": 9328,
+    "height": 1791290,
+    "work_lo": "2743203524695587553280",
+    "work_hi": "2743203669096683012096"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "7fccc5068db65040d51afe558a96285a5d7e1968e198e97e7334b3d0b0b9648d64fcc167d299702b2562a30767ec8d7145394e41ff425354ee76b216716aeb61",
+    "coordinate": "2746053667825499433825",
+    "record": 11426,
+    "height": 1818335,
+    "work_lo": "2746053642202338295808",
+    "work_hi": "2746053726676375830528"
+   }
+  },
+  {
+   "scale": "10171386546075205632",
+   "cutoffRemainder": "4083178076693856256",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "aedaa4f972fd64bedbc45dd2e1d86daad892edc3a247d594a10d9049801087264f4390ef8a03d61b9c0f29ea44bcfd92afe3a23324db07bdabed6e2f9e6dd81d",
+    "coordinate": "2745708995523929561117",
+    "record": 10944,
+    "height": 1814515,
+    "work_lo": "2745708992746856906752",
+    "work_hi": "2745709089685946499072"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "99c45908359d34365195bd8ce081068a0b4d4fa19afd04ec74d74aacc88767cbd4445ff7a7d427119bad262695ed8967d1bf008536e33ea953d8e4794d5a5b07",
+    "coordinate": "2746681175531599846151",
+    "record": 12991,
+    "height": 1826096,
+    "work_lo": "2746681162255615131648",
+    "work_hi": "2746681239471359262720"
+   }
+  },
+  {
+   "scale": "20342773092150411264",
+   "cutoffRemainder": "4083178076693856256",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "9ba93dbd248d50d083804a9762f8de4dceeb826bbf5f96292ab10bb9176386ae1580caed8219e2600d34fa6d45b9db583e6d80f6519d0eb9c465028dd56682cc",
+    "coordinate": "2732317953295311602380",
+    "record": 7403,
+    "height": 1738591,
+    "work_lo": "2732317728538240221184",
+    "work_hi": "2732318028395676958720"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "cf3554003d2da048ca23b1cf6f66d3c337288901c04721155480f6276c69b1931d5b25875561febb22aeb4b0cf6f9c08814e6e4db16c1ab19323eb7720e9d47a",
+    "coordinate": "2741416911044380054650",
+    "record": 8743,
+    "height": 1779200,
+    "work_lo": "2741416871201563738112",
+    "work_hi": "2741417032713808904192"
+   }
+  },
+  {
+   "scale": "40685546184300822528",
+   "cutoffRemainder": "24425951168844267520",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "dcc18ad9d0d47d8e121e107b329ae9a6b546b391f28fa22bb65d6af0a74f99971447fba09a6f86cd76af3a69b2e7cfce84175f5b0ed8d733625e25ca165a0bb5",
+    "coordinate": "2737673234804593265589",
+    "record": 8044,
+    "height": 1759504,
+    "work_lo": "2737673227880730984448",
+    "work_hi": "2737673415042520842240"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "76b6303987f7d6badcb7634957bca6c9225867e4b7daaba33e471ae66b213338cef9f632cf9bdda9414b5d7b35dcd9dad97ae755f535eeefc890a45673fd3289",
+    "coordinate": "2716686314133625057929",
+    "record": 6375,
+    "height": 1689242,
+    "work_lo": "2716686083983709044736",
+    "work_hi": "2716686498022851346432"
+   }
+  },
+  {
+   "scale": "81371092368601645056",
+   "cutoffRemainder": "65111497353145090048",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "4204c9634989c9d3636a35026b62cf5b8a8434c3cd4bf1e48aa5e8ec3f25d71035516fc31d541b762c19e26cf5b5016b74f0c42781b34dceb363e804c3306ed7",
+    "coordinate": "2696321915561419239127",
+    "record": 5658,
+    "height": 1641960,
+    "work_lo": "2696321837600193118208",
+    "work_hi": "2696322268368233037824"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "f3e9a31a453a0bd8f3474bcb6e56b0c03bcb624d533d226fb672e55480376dd87e85cbb7a5f6956e4d278039ce8000238484e84261872596c55772dace6b17e4",
+    "coordinate": "2672426992566545356772",
+    "record": 5068,
+    "height": 1599848,
+    "work_lo": "2672426949806682800128",
+    "work_hi": "2672427871785837395968"
+   }
+  },
+  {
+   "scale": "162742184737203290112",
+   "cutoffRemainder": "65111497353145090048",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "9fa42cdd383d91dd51e9604444efe802252673e1bf7f4f398ff9f5300cd26a19866725fdc69a7f5c6dd7740f5d389784c425689dd308d761b50ba484f0c05dd9",
+    "coordinate": "2742765521967685590489",
+    "record": 9169,
+    "height": 1788162,
+    "work_lo": "2742765487180853805056",
+    "work_hi": "2742765633699368140800"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "ce19949a88e4ae538fb593cb5024c914f40c89b8a299a616aeb11763d3f3bd93620bcd0232f7e5c835606175528d42c1c0dc3e71677d5a3eb703ff1b8736ff6a",
+    "coordinate": "2621281866485199208298",
+    "record": 4387,
+    "height": 1529865,
+    "work_lo": "2621281639498204053504",
+    "work_hi": "2621282275411061899264"
+   }
+  },
+  {
+   "scale": "325484369474406580224",
+   "cutoffRemainder": "227853682090348380160",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "887e3164e8a2fd5b13f235cc734be703babd7a3cebe97509b36552dad2407e8a0450848486f21195fb576717f5197b3787f207a6ba7fd2c7b474537de53c332d",
+    "coordinate": "2701643869814035067693",
+    "record": 5784,
+    "height": 1654162,
+    "work_lo": "2701643422240237158400",
+    "work_hi": "2701643880122405617664"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "89d9f951f8ad3a2419c467cb295a32baea0755c4eb04f4f9021d5b9c43d2d53433cf512ad70fff528cb0f1ecaa2d6b2786a855eee4c2604c09d7903ddfa1cadb",
+    "coordinate": "2540682397458465147611",
+    "record": 3672,
+    "height": 1452015,
+    "work_lo": "2540681047129880264704",
+    "work_hi": "2540682597217937129472"
+   }
+  },
+  {
+   "scale": "650968738948813160448",
+   "cutoffRemainder": "553338051564754960384",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "e46dc27cf2b080a05a5e9394fa312fa0e90ca683680e8b9aad01836e74b02b8b14114a0fd44d8887cdf39abe20eb0b5cb853202d49a214a9182b46b505cb8bf5",
+    "coordinate": "2682515862697009712117",
+    "record": 5306,
+    "height": 1615448,
+    "work_lo": "2682515477288022179840",
+    "work_hi": "2682515976079754133504"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "b574322e222de603e2713e6de03e37dbb29c8179d0a2c1ea0cd4d3b9a9e3a71b054e9c11a307334f730c15f49fa7c8ca669fd234b5c869db89547818a7c7082c",
+    "coordinate": "2437917811930848233516",
+    "record": 3056,
+    "height": 1373322,
+    "work_lo": "2437917186159888302080",
+    "work_hi": "2437918160335780446208"
+   }
+  },
+  {
+   "scale": "1301937477897626320896",
+   "cutoffRemainder": "553338051564754960384",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "a9ffc019a5487070e1719ed474296bf64bc624cab763364a680d8af3485c03566f06e92605389145ff8ce45ff4f55104c9bfcc18603b29f5fc01e736b21acc36",
+    "coordinate": "1626556482385256041526",
+    "record": 1253,
+    "height": 956456,
+    "work_lo": "1626554483444358840320",
+    "work_hi": "1626557933041831903232"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "297d8f251b035c29ebcb393f19ba28d00f748b96a3ec604bca38bf99ad870db97e12854529a7e2549a31bfe0d886f3814be8dffb88bc7cb7a7bcba96701dedbc",
+    "coordinate": "2556805820602650586556",
+    "record": 3781,
+    "height": 1463373,
+    "work_lo": "2556804596165723029504",
+    "work_hi": "2556805924818151014400"
+   }
+  },
+  {
+   "scale": "2603874955795252641792",
+   "cutoffRemainder": "1855275529462381281280",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "8ac18ff0bdc0e8d32249a39832a9d1255d07345bd70473b25bba8aab03130dd02350a004e76157899f11e4844dbfbcfcaac62c77f597f626df3e1cc943c97a7f",
+    "coordinate": "1211134008025646987903",
+    "record": 786,
+    "height": 855834,
+    "work_lo": "1211130872251707031552",
+    "work_hi": "1211136851829730574336"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "78afa5685c2bc4ceb80e3f9648f93efc04e3bc031b140760086fd70e2d4d424e3d07fc8c61b06c1d14e96d399d06f4361abfc4159c326f034331453308e4b0b2",
+    "coordinate": "472595297571963187378",
+    "record": 298,
+    "height": 563895,
+    "work_lo": "472591454284753666048",
+    "work_hi": "472595298048555352064"
+   }
+  },
+  {
+   "scale": "2746808805241252741120",
+   "cutoffRemainder": "514852356340628586496",
+   "first": {
+    "j": 0,
+    "attempt": 1,
+    "digest": "ae3b597cc859049f99d63dc928e76e987ce894712c40b4b45683e645ab3c94c65aa67271ae46eff3d72b0b6c596fad61b0f12352195c7694aefe34d9ea286eb0",
+    "coordinate": "1755681627243392036528",
+    "record": 1448,
+    "height": 998372,
+    "work_lo": "1755678800738665889792",
+    "work_hi": "1755682182033274044416"
+   },
+   "last": {
+    "j": 981,
+    "attempt": 1,
+    "digest": "2c3941fb5dd970fedaee035e8cfdc8ab5efd32e425fc56506338f6d8535b1fc33710c32b1951ef247ffb728c17562e0dd9d7110c5e1f653fac2043dc250ffbbf",
+    "coordinate": "1107283737022699666367",
+    "record": 721,
+    "height": 843152,
+    "work_lo": "1107271347832967135232",
+    "work_hi": "1107292851544512266240"
+   }
+  }
+ ]
+}

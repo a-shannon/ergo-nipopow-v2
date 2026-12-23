@@ -1,0 +1,71 @@
+{
+ "n": 8,
+ "headerHex": [
+  "01",
+  "02",
+  "03",
+  "04",
+  "05",
+  "06",
+  "07"
+ ],
+ "workStep": 10,
+ "leafDigests": [
+  "2a093a76d6d787236b1083d369212156f56bdffdf1e35ab44c6cf2ca7e877d2b",
+  "07c1a9c5f818a396586c57ba6e6ac1193b1d0e85cfb9fae6771f821d0a031ee6",
+  "f92b4e2f408b1eda591eb6fe72a875ee208e0982dce2810c30425217a4e2dd9b",
+  "46ec06b383c42eccf66ca4a40a918a74a2e3c225aa44c9388d573c411f6f1ac0",
+  "b5ba1f4f7d5bf6191116186c115c5cb04c429b36350403a586591f5085acb479",
+  "b8762059cb4df6dfad646c151f9cdc4b187da3107e2d9c1dab3c94dfdcfb3203",
+  "4bf433384ca3132d9dbdbdebfb7a025f01bb76f986ce9f749caf86b6b4395297"
+ ],
+ "openedLeafIndices": [
+  0,
+  1,
+  3,
+  5
+ ],
+ "siblings": [
+  "f92b4e2f408b1eda591eb6fe72a875ee208e0982dce2810c30425217a4e2dd9b",
+  "b5ba1f4f7d5bf6191116186c115c5cb04c429b36350403a586591f5085acb479"
+ ],
+ "untouchedPeaks": [
+  "4bf433384ca3132d9dbdbdebfb7a025f01bb76f986ce9f749caf86b6b4395297"
+ ],
+ "profile": "9422e1cb3db957989b6aa38eb2a57e485cdce28c8dc06c192f74d46e012cd235",
+ "firstMerge": {
+  "level": 1,
+  "index": 0,
+  "left": "2a093a76d6d787236b1083d369212156f56bdffdf1e35ab44c6cf2ca7e877d2b",
+  "right": "07c1a9c5f818a396586c57ba6e6ac1193b1d0e85cfb9fae6771f821d0a031ee6",
+  "result": "0f6c2967b19176dfa740fb33758ef7a23a05161b4925cfce25b56de8546c14b9"
+ },
+ "peaks": [
+  {
+   "level": 2,
+   "firstLeaf": 0,
+   "opened": 3,
+   "siblingStart": 0,
+   "siblingEnd": 1,
+   "hash": "5e8a113db7c51f9c6f83a70a87410e2e0a23e88310c926cbc16ba9a0d5ff84a6"
+  },
+  {
+   "level": 1,
+   "firstLeaf": 4,
+   "opened": 1,
+   "siblingStart": 1,
+   "siblingEnd": 2,
+   "hash": "6e181521c7d18805b258a2534c9d60b1c13a59a45b4de59fe54cc5ff6afb17ec"
+  },
+  {
+   "level": 0,
+   "firstLeaf": 6,
+   "opened": 0,
+   "siblingStart": 2,
+   "untouchedIndex": 0,
+   "siblingEnd": 2,
+   "hash": "4bf433384ca3132d9dbdbdebfb7a025f01bb76f986ce9f749caf86b6b4395297"
+  }
+ ],
+ "root": "9318a738970393f0074668fca34d3dba4dc9929e4c97e99d11b8ee8a6af82e51"
+}

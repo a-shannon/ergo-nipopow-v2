@@ -1,0 +1,252 @@
+{
+ "selectorsHeight": 1827976,
+ "selectors": [
+  {
+   "hasProof": true,
+   "expectedResult": "included",
+   "expected_tx_id": "d316cf49eaa2d3cfdbbc68760672055439393aa31846d665f3416e55fe45ded4"
+  },
+  {
+   "hasProof": true,
+   "expectedResult": "reject"
+  },
+  {
+   "hasProof": true,
+   "expectedResult": "reject",
+   "expected_tx_id": null
+  },
+  {
+   "hasProof": true,
+   "expectedResult": "reject",
+   "expected_tx_id": ""
+  },
+  {
+   "hasProof": true,
+   "expectedResult": "reject",
+   "expected_tx_id": "d316cf49eaa2d3cfdbbc68760672055439393aa31846d665f3416e55fe45de"
+  },
+  {
+   "hasProof": true,
+   "expectedResult": "reject",
+   "expected_tx_id": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "hasProof": false,
+   "expectedResult": "reject",
+   "expected_tx_id": "d316cf49eaa2d3cfdbbc68760672055439393aa31846d665f3416e55fe45ded4"
+  },
+  {
+   "hasProof": false,
+   "expectedResult": "state-only",
+   "expected_tx_id": null
+  },
+  {
+   "hasProof": false,
+   "expectedResult": "state-only"
+  }
+ ],
+ "tip": 1827840,
+ "windows": [
+  {
+   "H": 1827840,
+   "depth": 0,
+   "frames": 2,
+   "withinLimit": true,
+   "confirmed_k0": false
+  },
+  {
+   "H": 1827777,
+   "depth": 63,
+   "frames": 65,
+   "withinLimit": true,
+   "confirmed_k0": false
+  },
+  {
+   "H": 1827776,
+   "depth": 64,
+   "frames": 66,
+   "withinLimit": true,
+   "confirmed_k0": true
+  },
+  {
+   "H": 1819650,
+   "depth": 8190,
+   "frames": 8192,
+   "withinLimit": true,
+   "confirmed_k0": true
+  },
+  {
+   "H": 1819649,
+   "depth": 8191,
+   "frames": 8193,
+   "withinLimit": false,
+   "confirmed_k0": true
+  },
+  {
+   "H": 1819648,
+   "depth": 8192,
+   "frames": 8194,
+   "withinLimit": false,
+   "confirmed_k0": true
+  }
+ ],
+ "extensionField": {
+  "inputHeight": 1819645,
+  "lengthOffset": 178,
+  "extraHex": "7f",
+  "version4": false,
+  "version5": true
+ },
+ "bands": [
+  {
+   "b": 845632,
+   "bandStarts": [
+    844672,
+    844673,
+    844801,
+    844929,
+    845057,
+    845185,
+    845313,
+    845441,
+    845569
+   ],
+   "anchorEnd": 845568,
+   "retargetFirst": false
+  },
+  {
+   "b": 845696,
+   "bandStarts": [
+    844672,
+    844673,
+    844801,
+    844929,
+    845057,
+    845185,
+    845313,
+    845441,
+    845569
+   ],
+   "anchorEnd": 845696,
+   "retargetFirst": true
+  },
+  {
+   "b": 845697,
+   "bandStarts": [
+    844672,
+    844673,
+    844801,
+    844929,
+    845057,
+    845185,
+    845313,
+    845441,
+    845569,
+    845697
+   ],
+   "anchorEnd": 845696,
+   "retargetFirst": false
+  },
+  {
+   "b": 845824,
+   "bandStarts": [
+    844672,
+    844673,
+    844801,
+    844929,
+    845057,
+    845185,
+    845313,
+    845441,
+    845569,
+    845697
+   ],
+   "anchorEnd": 845824,
+   "retargetFirst": true
+  },
+  {
+   "b": 845825,
+   "bandStarts": [
+    844673,
+    844801,
+    844929,
+    845057,
+    845185,
+    845313,
+    845441,
+    845569,
+    845697,
+    845825
+   ],
+   "anchorEnd": 845824,
+   "retargetFirst": false
+  },
+  {
+   "b": 1819644,
+   "bandStarts": [
+    1818369,
+    1818497,
+    1818625,
+    1818753,
+    1818881,
+    1819009,
+    1819137,
+    1819265,
+    1819393,
+    1819521
+   ],
+   "anchorEnd": 1819520,
+   "retargetFirst": false
+  },
+  {
+   "b": 1827840,
+   "bandStarts": [
+    1826561,
+    1826689,
+    1826817,
+    1826945,
+    1827073,
+    1827201,
+    1827329,
+    1827457,
+    1827585,
+    1827713
+   ],
+   "anchorEnd": 1827840,
+   "retargetFirst": true
+  }
+ ],
+ "liveChunkCounts": [
+  {
+   "count": 2048,
+   "withinLimit": true
+  },
+  {
+   "count": 2049,
+   "withinLimit": false
+  }
+ ],
+ "tokenIndexEncoding": [
+  {
+   "index": 127,
+   "bytes": "7f"
+  },
+  {
+   "index": 128,
+   "bytes": "8001"
+  },
+  {
+   "index": 255,
+   "bytes": "ff01"
+  },
+  {
+   "index": 256,
+   "bytes": "8002"
+  }
+ ],
+ "clock": {
+  "lastTimestamp": 1783954428541,
+  "oldestNowAccepted": 1783953228541,
+  "newestNowRefused": 1783953228540
+ }
+}

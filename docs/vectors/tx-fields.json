@@ -1,0 +1,75 @@
+{
+ "bytes": "0111111111111111111111111111111111111111111111111111111111111111110000000002c0843d10020e3680c86f000080d0dbc3f4020008cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179880c86f00010e3a0400d191b17300730180c86f0000c0843d0008cd02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee580c86f0000",
+ "parsed": {
+  "id": "3fce002101ecb345da9b0e453db3b6efd80e1e4e92d3b9bbc803d179062bcc63",
+  "inputs": [
+   {
+    "boxId": "1111111111111111111111111111111111111111111111111111111111111111",
+    "spendingProof": {
+     "proofBytes": "",
+     "extension": {}
+    }
+   }
+  ],
+  "dataInputs": [],
+  "outputs": [
+   {
+    "boxId": "6722a1f131d204d29e51f7009ced61ef0e3843e16e55945a23f1b5b40b93ed41",
+    "value": 1000000,
+    "ergoTree": "10020e3680c86f000080d0dbc3f4020008cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179880c86f00010e3a0400d191b173007301",
+    "creationHeight": 1827840,
+    "assets": [],
+    "additionalRegisters": {},
+    "transactionId": "3fce002101ecb345da9b0e453db3b6efd80e1e4e92d3b9bbc803d179062bcc63",
+    "index": 0
+   },
+   {
+    "boxId": "0e58693794d701b190e0780999c859a8e07fc148a593aeefdde2eb51e9d23722",
+    "value": 1000000,
+    "ergoTree": "0008cd02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+    "creationHeight": 1827840,
+    "assets": [],
+    "additionalRegisters": {},
+    "transactionId": "3fce002101ecb345da9b0e453db3b6efd80e1e4e92d3b9bbc803d179062bcc63",
+    "index": 1
+   }
+  ]
+ },
+ "shown": {
+  "id": "3fce002101ecb345da9b0e453db3b6efd80e1e4e92d3b9bbc803d179062bcc63",
+  "inputs": [
+   {
+    "boxId": "1111111111111111111111111111111111111111111111111111111111111111",
+    "spendingProof": {
+     "proofBytes": "",
+     "extension": {}
+    }
+   }
+  ],
+  "dataInputs": [],
+  "outputs": [
+   {
+    "boxId": "a48e07f569d0dca85109d7491cbb93aff302feb55069fe526bced63c83fdc146",
+    "value": 1000000,
+    "ergoTree": "10020e36",
+    "creationHeight": 1827840,
+    "assets": [],
+    "additionalRegisters": {},
+    "transactionId": "3fce002101ecb345da9b0e453db3b6efd80e1e4e92d3b9bbc803d179062bcc63",
+    "index": 0
+   },
+   {
+    "boxId": "c019ff842628a0b5194ed92f48fb137f96d320b954a959e1d36bc40c0c9bc26c",
+    "value": 100000000000,
+    "ergoTree": "0008cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+    "creationHeight": 1827840,
+    "assets": [],
+    "additionalRegisters": {
+     "R4": "0e3a0400d191b17300730180c86f0000c0843d0008cd02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee580c86f0000"
+    },
+    "transactionId": "3fce002101ecb345da9b0e453db3b6efd80e1e4e92d3b9bbc803d179062bcc63",
+    "index": 1
+   }
+  ]
+ }
+}
