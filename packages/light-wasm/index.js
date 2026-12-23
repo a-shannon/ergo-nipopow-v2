@@ -979,7 +979,15 @@ export class NiPoPoWV2Wasm {
       const elapsedMs = performance.now() - t0;
       const rawOut = this._readOutput();
       if (rc !== 0) throw new Error(rawOut);
-      return { ...JSON.parse(rawOut), elapsedMs };
+      const result = JSON.parse(rawOut);
+      // Older WASM modules also report membership when no transaction was requested.
+      if (result.tx_merkle_verified) {
+        const expected = fixObj.expected_tx_id;
+        if (typeof expected !== "string" || expected.toLowerCase() !== result.verified_tx_id) {
+          throw new Error("Transaction inclusion requires a matching expected_tx_id");
+        }
+      }
+      return { ...result, elapsedMs };
     } catch (e) {
       if (e instanceof WebAssembly.RuntimeError) this._poisoned = true;
       throw e;
@@ -1010,7 +1018,16 @@ export class NiPoPoWV2Wasm {
       const elapsedMs = performance.now() - t0;
       const rawOut = this._readOutput();
       if (rc !== 0) throw new Error(rawOut);
-      return { ...JSON.parse(rawOut), elapsedMs };
+      const result = JSON.parse(rawOut);
+      // Older WASM modules also report membership when no transaction was requested.
+      if (result.tx_merkle_verified) {
+        const text = typeof blockProofJson === "string" ? blockProofJson : textDec.decode(blockProofJson);
+        const expected = JSON.parse(text).expected_tx_id;
+        if (typeof expected !== "string" || expected.toLowerCase() !== result.verified_tx_id) {
+          throw new Error("Transaction inclusion requires a matching expected_tx_id");
+        }
+      }
+      return { ...result, elapsedMs };
     } catch (e) {
       if (e instanceof WebAssembly.RuntimeError) this._poisoned = true;
       throw e;

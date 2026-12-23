@@ -227,9 +227,10 @@ fn hex32(s: &str) -> Result<[u8; 32], String> {
 
 fn parse_expected_tx_id(opt: &Option<String>) -> Result<Option<[u8; 32]>, String> {
     match opt {
-        Some(s) if s.is_empty() => {
-            Err("expected_tx_id cannot be empty; omit or pass null".into())
-        }
+        Some(s) if s.is_empty() => Err(
+            "expected_tx_id cannot be empty; provide a 64-hex tx ID with a Merkle proof, or omit both for state-only checks"
+                .into(),
+        ),
         Some(s) => hex32(s).map(Some).map_err(|e| format!("expected_tx_id: {e}")),
         None => Ok(None),
     }
@@ -528,8 +529,9 @@ pub unsafe extern "C" fn wasm_advance_or_reorg_at_time(
 
 /// Post-STARK extension + fixture state-proof verification inside WASM.
 /// Enforces `k_0 = 64` confirmation depth by default unless `allow_unconfirmed: true`
-/// (or explicit `min_confirmations`) is set in the fixture JSON, and reports
-/// `confirmations`, `confirmed_k0`, and `unconfirmed_warning` explicitly.
+/// (or explicit `min_confirmations`) is set in the fixture JSON, requires strict
+/// `expected_tx_id == merkle_tx_proof.leafData` binding, and reports `confirmations`,
+/// `confirmed_k0`, and `unconfirmed_warning` explicitly.
 #[no_mangle]
 pub unsafe extern "C" fn wasm_verify_live_state_proof(
     ckpt_ptr: *const u8,
@@ -648,17 +650,17 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
         Ok(v) => v,
         Err(e) => return set_err(e),
     };
-    if let Some(exp) = match parse_expected_tx_id(&fix.expected_tx_id) {
-        Ok(v) => v,
+    let exp = match parse_expected_tx_id(&fix.expected_tx_id) {
+        Ok(Some(v)) => v,
+        Ok(None) => return set_err("expected_tx_id is required with a Merkle proof"),
         Err(e) => return set_err(e),
-    } {
-        if leaf_data != exp {
-            return set_err(format!(
-                "merkle proof leafData {} does not match requested expected_tx_id {}",
-                hex::encode(leaf_data),
-                hex::encode(exp)
-            ));
-        }
+    };
+    if leaf_data != exp {
+        return set_err(format!(
+            "merkle proof leafData {} does not match requested expected_tx_id {}",
+            hex::encode(leaf_data),
+            hex::encode(exp)
+        ));
     }
     let mut levels = Vec::with_capacity(fix.merkle_tx_proof.levels.len());
     for (h, side) in &fix.merkle_tx_proof.levels {
@@ -707,7 +709,8 @@ pub unsafe extern "C" fn wasm_verify_live_state_proof(
 /// - authenticated `ADProofs` AVL+ state transition (`toLookup ++ toRemove ++ toAppend`,
 ///   allowing `None` strictly when the `dataInput` box ID is authenticated in `created_boxes`
 ///   and committed in `curr_header.state_root`),
-/// - strict `expected_tx_id == leafData` binding (rejecting empty string `""`).
+/// - a Merkle proof and matching `expected_tx_id` together, or neither for state-only checks
+///   (rejecting empty string `""`).
 #[no_mangle]
 pub unsafe extern "C" fn wasm_verify_checkpoint_block_state(
     ckpt_ptr: *const u8,

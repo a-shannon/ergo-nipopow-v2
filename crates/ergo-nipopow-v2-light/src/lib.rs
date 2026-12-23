@@ -919,7 +919,7 @@ pub fn verify_checkpoint_block_state(
 /// - full exact-tail maturity guard (`mature_exact_tail`) computed and optionally enforced when
 ///   `require_exact_tail_maturity == true`,
 /// - authenticated `dataInputs` handling via `verify_block_ad_proofs_consensus`,
-/// - strict `expected_tx_id == tx_proof.leaf_data` binding when `expected_tx_id` is supplied.
+/// - a Merkle proof and matching `expected_tx_id` together, or neither for state-only checks.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_checkpoint_block_state_full(
     checkpoint: &LightCheckpoint,
@@ -1100,9 +1100,10 @@ pub fn verify_checkpoint_block_state_full(
                 hex::encode(exp)
             )));
         }
-        (Some(proof), None) => {
-            verify_tx_inclusion(curr_hdr, proof)?;
-            (true, Some(proof.leaf_data))
+        (Some(_), None) => {
+            return Err(LightError::StateProof(
+                "expected_tx_id is required with a Merkle proof".into(),
+            ));
         }
         (None, None) => (false, None),
     };
@@ -1647,6 +1648,22 @@ mod tests {
         assert_eq!(ok.header_chain_len, 2);
         assert!(ok.tx_merkle_verified);
         assert_eq!(ok.verified_tx_id, Some(tx_proof.leaf_data));
+
+        // A genuine path alone cannot identify the transaction the caller requested.
+        assert!(matches!(
+            verify_checkpoint_block_state(
+                &ckpt_1827976,
+                &chain_desc,
+                &ad_bytes,
+                &[],
+                &spent,
+                &created,
+                Some(&tx_proof),
+                None,
+                0,
+            ),
+            Err(LightError::StateProof(_))
+        ));
 
         // Default strict k_0 = 64 confirmations MUST reject 0-confirmation tip!
         assert!(verify_checkpoint_block_state(

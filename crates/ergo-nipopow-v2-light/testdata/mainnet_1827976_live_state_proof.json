@@ -21,6 +21,7 @@
     }
   ],
   "tx_root": "371850458538181d265b5acf35d4f79b3a519103702507bdf7f8cb507082156a",
+  "expected_tx_id": "d316cf49eaa2d3cfdbbc68760672055439393aa31846d665f3416e55fe45ded4",
   "merkle_tx_proof": {
     "leafData": "d316cf49eaa2d3cfdbbc68760672055439393aa31846d665f3416e55fe45ded4",
     "levels": [

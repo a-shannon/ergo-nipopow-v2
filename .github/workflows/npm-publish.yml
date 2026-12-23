@@ -154,6 +154,52 @@ jobs:
           if (!blk.tx_merkle_verified || blk.mature_exact_tail !== false) {
             throw new Error("unexpected verifyCheckpointBlockState: " + JSON.stringify(blk));
           }
+
+          // Raw WASM negatives (bypassing JS wrapper) for both exports: absent and null expected_tx_id MUST fail closed
+          function callRawExport(fn, bufs) {
+            const allocs = [];
+            try {
+              const args = bufs.flatMap(b => {
+                const { ptr, len } = client._allocCopy(b, allocs);
+                return [ptr, len];
+              });
+              return fn(...args);
+            } finally {
+              client._freeAll(allocs);
+            }
+          }
+          const ckptBuf = Buffer.from(e.checkpoint_json, "utf8");
+          const baseCkptBuf = Buffer.from(v.checkpoint_json, "utf8");
+          for (const override of [{ expected_tx_id: undefined }, { expected_tx_id: null }]) {
+            const rcCkpt = callRawExport(client.exp.wasm_verify_checkpoint_block_state, [
+              ckptBuf,
+              chainDesc,
+              Buffer.from(JSON.stringify({
+                ad_proofs_hex: fixObj.ad_proofs_hex,
+                spent_box_ids: fixObj.spent_box_ids,
+                created_boxes: fixObj.created_boxes,
+                merkle_tx_proof: fixObj.merkle_tx_proof,
+                ...override,
+                min_confirmations: 0,
+              }), "utf8"),
+            ]);
+            if (rcCkpt === 0) throw new Error("raw wasm_verify_checkpoint_block_state accepted unbound expected_tx_id");
+            const rcLive = callRawExport(client.exp.wasm_verify_live_state_proof, [
+              baseCkptBuf,
+              ext,
+              Buffer.from(JSON.stringify({ ...fixObj, ...override, allow_unconfirmed: true, ignore_clock: true }), "utf8"),
+            ]);
+            if (rcLive === 0) throw new Error("raw wasm_verify_live_state_proof accepted unbound expected_tx_id");
+          }
+          const liveOk = client.verifyLiveStateProof(
+            v.checkpoint_json,
+            ext,
+            JSON.stringify({ ...fixObj, allow_unconfirmed: true, ignore_clock: true }),
+            0
+          );
+          if (!liveOk.tx_merkle_verified || liveOk.verified_tx_id !== fixObj.merkle_tx_proof.leafData) {
+            throw new Error("unexpected verifyLiveStateProof: " + JSON.stringify(liveOk));
+          }
           console.log("NPM_CONSUMER_TARBALL_SMOKE_PASS: wasm=" + wasm.length + " tip=" + v.tip_height + "->" + e.tip_height + " block=" + blk.height);
           EOF
           (cd /tmp/npm-consumer && node smoke.mjs)

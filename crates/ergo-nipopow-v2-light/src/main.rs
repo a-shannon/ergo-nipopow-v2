@@ -72,6 +72,8 @@ enum Cmd {
         zisk_root_vk: Option<String>,
         #[arg(long, default_value_t = false)]
         unsafe_override_vk: bool,
+        #[arg(long)]
+        expected_tx_id: Option<String>,
     },
     /// Extend a saved LightCheckpoint with plain post-STARK Ergo headers and verify a fixture
     /// AVL+ ADProofs UTXO state transition + Scorex Tx Merkle proof (offline/demo fixture helper).
@@ -91,6 +93,8 @@ enum Cmd {
         /// Disable wall-clock future-timestamp drift check (for historical/offline fixtures).
         #[arg(long, default_value_t = false)]
         ignore_clock: bool,
+        #[arg(long)]
+        expected_tx_id: Option<String>,
     },
     /// Verify any block `H <= checkpoint.tip_height` against a verified LightCheckpoint using a
     /// descending raw header chain `[tip, ..., H, H-1]` (up to 8,192 headers), enforcing `k_0 = 64`
@@ -187,6 +191,8 @@ struct StateProofFixture {
     spent_box_ids: Vec<String>,
     created_boxes: Vec<RawCreatedBox>,
     merkle_tx_proof_1823985: RawMerkleProof,
+    #[serde(default)]
+    expected_tx_id: Option<String>,
 }
 
 fn read_bounded_file(path: &Path, max_bytes: usize) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
@@ -320,6 +326,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state_fixture_json,
             zisk_root_vk,
             unsafe_override_vk,
+            expected_tx_id,
         } => {
             let t0 = Instant::now();
             let zvk = resolve_zisk_vk(zisk_root_vk, unsafe_override_vk)?;
@@ -376,6 +383,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .map(|(h, s)| Ok((hex32(h)?, *s)))
                     .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?,
             };
+            let exp_str = expected_tx_id
+                .or(fix.expected_tx_id)
+                .ok_or("expected_tx_id is required with a Merkle proof")?;
+            if exp_str.is_empty() {
+                return Err("expected_tx_id cannot be empty".into());
+            }
+            let exp = hex32(&exp_str)?;
+            if tx_proof.leaf_data != exp {
+                return Err("merkle proof leafData does not match expected_tx_id".into());
+            }
             verify_tx_inclusion(prev_hdr, &tx_proof)?;
             let state_ms = t_st.elapsed().as_secs_f64() * 1000.0;
 
@@ -441,6 +458,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             min_confirmations,
             allow_unconfirmed,
             ignore_clock,
+            expected_tx_id,
         } => {
             let t0 = Instant::now();
             let cp: LightCheckpoint =
@@ -505,11 +523,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .map(|(h, s)| Ok((hex32(h)?, *s)))
                     .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?,
             };
-            if let Some(ref exp_str) = fix.expected_tx_id {
-                let exp = hex32(exp_str)?;
-                if tx_proof.leaf_data != exp {
-                    return Err("merkle proof leafData does not match expected_tx_id".into());
-                }
+            let exp_str = expected_tx_id
+                .or(fix.expected_tx_id)
+                .ok_or("expected_tx_id is required with a Merkle proof")?;
+            if exp_str.is_empty() {
+                return Err("expected_tx_id cannot be empty".into());
+            }
+            let exp = hex32(&exp_str)?;
+            if tx_proof.leaf_data != exp {
+                return Err("merkle proof leafData does not match expected_tx_id".into());
             }
             verify_tx_inclusion(curr_hdr, &tx_proof)?;
             let state_ms = t_st.elapsed().as_secs_f64() * 1000.0;

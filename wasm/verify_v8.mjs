@@ -207,6 +207,20 @@ const rcLiveDefault = exp.wasm_verify_live_state_proof(bCkpt.ptr, bCkpt.len, bEx
 freeBuf(bFixDefault);
 if (rcLiveDefault === 0) throw new Error("0-conf fixture unexpectedly passed wasm_verify_live_state_proof without allow_unconfirmed!");
 
+// Confirm wasm_verify_live_state_proof rejects absent, null, empty, and wrong expected_tx_id fail-closed
+const badLiveTx = (fixObj.merkle_tx_proof.leafData[0] === "0" ? "1" : "0") + fixObj.merkle_tx_proof.leafData.slice(1);
+for (const [label, override] of [
+  ["absent", { expected_tx_id: undefined }],
+  ["null", { expected_tx_id: null }],
+  ["empty", { expected_tx_id: "" }],
+  ["wrong", { expected_tx_id: badLiveTx }],
+]) {
+  const bBad = allocAndCopy(Buffer.from(JSON.stringify({ ...fixObj, ...override, allow_unconfirmed: true, ignore_clock: true }), "utf-8"));
+  const rcBadLive = exp.wasm_verify_live_state_proof(bCkpt.ptr, bCkpt.len, bExt.ptr, bExt.len, bBad.ptr, bBad.len);
+  freeBuf(bBad);
+  if (rcBadLive === 0) throw new Error(`wasm_verify_live_state_proof accepted ${label} expected_tx_id!`);
+}
+
 const fixOptInBytes = Buffer.from(JSON.stringify({ ...fixObj, allow_unconfirmed: true, ignore_clock: true }), "utf-8");
 const bFix = allocAndCopy(fixOptInBytes);
 const tLive0 = performance.now();
@@ -299,6 +313,43 @@ const bBlockEmptyTx = allocAndCopy(Buffer.from(JSON.stringify({
 const rcEmptyTx = exp.wasm_verify_checkpoint_block_state(bCkpt1827976.ptr, bCkpt1827976.len, bChain.ptr, bChain.len, bBlockEmptyTx.ptr, bBlockEmptyTx.len);
 freeBuf(bBlockEmptyTx);
 if (rcEmptyTx === 0) throw new Error("empty expected_tx_id was silently coerced to None!");
+
+// 5b2. Merkle proof with absent, null, or empty expected_tx_id must reject fail-closed
+for (const [label, override] of [
+  ["absent", {}],
+  ["null", { expected_tx_id: null }],
+  ["empty", { expected_tx_id: "" }],
+]) {
+  const bUnbound = allocAndCopy(Buffer.from(JSON.stringify({
+    ad_proofs_hex: fixObj.ad_proofs_hex,
+    spent_box_ids: fixObj.spent_box_ids,
+    created_boxes: fixObj.created_boxes,
+    merkle_tx_proof: fixObj.merkle_tx_proof,
+    ...override,
+    min_confirmations: 0,
+  }), "utf-8"));
+  const rcUnbound = exp.wasm_verify_checkpoint_block_state(bCkpt1827976.ptr, bCkpt1827976.len, bChain.ptr, bChain.len, bUnbound.ptr, bUnbound.len);
+  freeBuf(bUnbound);
+  if (rcUnbound === 0) throw new Error(`wasm_verify_checkpoint_block_state accepted ${label} expected_tx_id with Merkle proof!`);
+}
+
+// 5b3. State-only check (merkle_tx_proof: null, expected_tx_id: null) must succeed with tx_merkle_verified=false
+const bStateOnly = allocAndCopy(Buffer.from(JSON.stringify({
+  ad_proofs_hex: fixObj.ad_proofs_hex,
+  spent_box_ids: fixObj.spent_box_ids,
+  created_boxes: fixObj.created_boxes,
+  merkle_tx_proof: null,
+  expected_tx_id: null,
+  min_confirmations: 0,
+}), "utf-8"));
+const rcStateOnly = exp.wasm_verify_checkpoint_block_state(bCkpt1827976.ptr, bCkpt1827976.len, bChain.ptr, bChain.len, bStateOnly.ptr, bStateOnly.len);
+const stateOnlyOut = readOutput();
+freeBuf(bStateOnly);
+if (rcStateOnly !== 0) throw new Error("state-only checkpoint verification failed: " + stateOnlyOut);
+const stateOnlyJson = JSON.parse(stateOnlyOut);
+if (stateOnlyJson.tx_merkle_verified !== false || stateOnlyJson.verified_tx_id !== null) {
+  throw new Error("Unexpected state-only output: " + stateOnlyOut);
+}
 
 // 5c. Wrong expected_tx_id must reject fail-closed even with min_confirmations=0
 const badTx = (fixObj.merkle_tx_proof.leafData[0] === "0" ? "1" : "0") + fixObj.merkle_tx_proof.leafData.slice(1);
