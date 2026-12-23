@@ -77,7 +77,7 @@ jobs:
 
           (cd /tmp/npm-consumer && npm init -y >/dev/null && npm install --no-audit --no-fund "$TGZ")
           cat <<'EOF' > /tmp/npm-consumer/smoke.mjs
-          import { readFileSync } from "node:fs";
+          import { readFileSync, writeFileSync } from "node:fs";
           import { createRequire } from "node:module";
           import {
             NiPoPoWV2Wasm,
@@ -143,17 +143,21 @@ jobs:
           Buffer.from(h1).copy(chainDesc, 4);
           chainDesc.writeUInt32LE(h0.length, 4 + h1.length);
           Buffer.from(h0).copy(chainDesc, 8 + h1.length);
-          const blk = client.verifyCheckpointBlockState(e.checkpoint_json, chainDesc, JSON.stringify({
+          const boundProofJson = JSON.stringify({
             ad_proofs_hex: fixObj.ad_proofs_hex,
             spent_box_ids: fixObj.spent_box_ids,
             created_boxes: fixObj.created_boxes,
             merkle_tx_proof: fixObj.merkle_tx_proof,
             expected_tx_id: fixObj.merkle_tx_proof.leafData,
             min_confirmations: 0,
-          }));
+          });
+          const blk = client.verifyCheckpointBlockState(e.checkpoint_json, chainDesc, boundProofJson);
           if (!blk.tx_merkle_verified || blk.mature_exact_tail !== false) {
             throw new Error("unexpected verifyCheckpointBlockState: " + JSON.stringify(blk));
           }
+          writeFileSync("ckpt-1827976.json", e.checkpoint_json);
+          writeFileSync("chain-desc.u32le", chainDesc);
+          writeFileSync("bound-proof.json", boundProofJson);
 
           // Raw WASM negatives (bypassing JS wrapper) for both exports: absent and null expected_tx_id MUST fail closed
           function callRawExport(fn, bufs) {
@@ -203,6 +207,11 @@ jobs:
           console.log("NPM_CONSUMER_TARBALL_SMOKE_PASS: wasm=" + wasm.length + " tip=" + v.tip_height + "->" + e.tip_height + " block=" + blk.height);
           EOF
           (cd /tmp/npm-consumer && node smoke.mjs)
+          node packages/light-wasm/test/checkpoint-selector.mjs \
+            target/wasm32-unknown-unknown/release/ergo_nipopow_v2_light.wasm \
+            /tmp/npm-consumer/ckpt-1827976.json \
+            /tmp/npm-consumer/chain-desc.u32le \
+            /tmp/npm-consumer/bound-proof.json
 
       - name: Check npm publish dry-run or publish live with Sigstore provenance
         env:

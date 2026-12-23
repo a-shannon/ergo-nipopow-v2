@@ -235,6 +235,9 @@ export class NiPoPoWV2Wasm {
     nowMs?: number | null
   ): SyncStepResult;
 
+  /**
+   * A `merkle_tx_proof` requires a matching 64-hex `expected_tx_id` in the JSON; otherwise this throws.
+   */
   verifyLiveStateProof(
     checkpointJson: string,
     extU32leBytes: Uint8Array,
@@ -242,6 +245,10 @@ export class NiPoPoWV2Wasm {
     nowMs?: number | null
   ): LiveStateProofResult;
 
+  /**
+   * A `merkle_tx_proof` requires a matching 64-hex `expected_tx_id` in the JSON; otherwise this throws.
+   * Omit both (or pass null for both) for a state-only check.
+   */
   verifyCheckpointBlockState(
     checkpointJson: string,
     headerChainDescU32le: Uint8Array,

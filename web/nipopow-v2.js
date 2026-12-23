@@ -982,7 +982,7 @@ export class NiPoPoWV2Wasm {
       const result = JSON.parse(rawOut);
       // Older WASM modules also report membership when no transaction was requested.
       if (result.tx_merkle_verified) {
-        const expected = fixObj.expected_tx_id;
+        const expected = Object.hasOwn(fixObj, "expected_tx_id") ? fixObj.expected_tx_id : undefined;
         if (typeof expected !== "string" || expected.toLowerCase() !== result.verified_tx_id) {
           throw new Error("Transaction inclusion requires a matching expected_tx_id");
         }
@@ -1022,7 +1022,8 @@ export class NiPoPoWV2Wasm {
       // Older WASM modules also report membership when no transaction was requested.
       if (result.tx_merkle_verified) {
         const text = typeof blockProofJson === "string" ? blockProofJson : textDec.decode(blockProofJson);
-        const expected = JSON.parse(text).expected_tx_id;
+        const parsed = JSON.parse(text);
+        const expected = Object.hasOwn(parsed, "expected_tx_id") ? parsed.expected_tx_id : undefined;
         if (typeof expected !== "string" || expected.toLowerCase() !== result.verified_tx_id) {
           throw new Error("Transaction inclusion requires a matching expected_tx_id");
         }

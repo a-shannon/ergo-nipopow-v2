@@ -16,7 +16,7 @@ npm install @ergo-nipopow-v2/light-wasm
 
 ## Minimal Wallet / dApp Usage (Node.js >= 18 & Browsers)
 
-The 2,048-header limit applies to one live continuation batch. `syncCheckpointChunked` also limits the total catch-up request to 250,000 headers by default. For a longer gap, request smaller spans or use a newer verified checkpoint. For untrusted downloads, use a streaming response reader. The `arrayBuffer()` fallback reads the entire body before checking its actual length, so the byte limit alone does not bound peak memory.
+The 2,048-header limit applies to one live continuation batch. `syncCheckpointChunked` also caps each catch-up call at 250,000 headers (`maxTotalHeaders` can lower this cap, not raise it). For a longer gap, request smaller spans or use a newer verified checkpoint. For untrusted downloads, use a streaming response reader. The `arrayBuffer()` fallback reads the entire body before checking its actual length, so the byte limit alone does not bound peak memory.
 
 ```js
 import { readFileSync } from "node:fs";
@@ -54,6 +54,10 @@ const synced = await syncCheckpointChunked(client, "https://node.ergo.watch", co
 // 4. Check a block at least 64 and at most 8,190 blocks behind the tip (height >= 2).
 //    Read mature_exact_tail separately. The confirmation count alone does not establish it.
 const targetHeight = synced.tip_height - 64;
+//    To check a specific payment, pass its 64-hex tx ID as the fourth argument.
+//    The default selector (index 0) is resolved by the untrusted node, so it only
+//    proves inclusion of the transaction reported in verified_tx_id.
+//    If you build the JSON yourself, merkle_tx_proof requires a matching expected_tx_id.
 const bundle = await fetchLiveBlockProofBundle(
   "https://node.ergo.watch",
   synced.tip_height,

@@ -105,6 +105,49 @@ jobs:
             --state-fixture-json crates/ergo-nipopow-v2-light/testdata/mainnet_1827976_live_state_proof.json \
             --allow-unconfirmed
 
+          echo "=== CLI Merkle checks refuse a missing, empty or mismatched expected_tx_id ==="
+          python3 -c '
+          import json
+          for name in ("mainnet_1823986_state_proof", "mainnet_1827976_live_state_proof"):
+              fix = json.load(open("crates/ergo-nipopow-v2-light/testdata/" + name + ".json"))
+              del fix["expected_tx_id"]
+              json.dump(fix, open("work-light/" + name + ".noid.json", "w"))
+          '
+          WRONG_TX_ID=$(printf '0%.0s' {1..64})
+          FIX_A=crates/ergo-nipopow-v2-light/testdata/mainnet_1823986_state_proof.json
+          FIX_B=crates/ergo-nipopow-v2-light/testdata/mainnet_1827976_live_state_proof.json
+          state_proof() {
+            "$LIGHT" verify-state-proof \
+              --cert-bin work-light/dual.npv2.bin.gz \
+              --headers-u32le work-light/tail.u32le.gz \
+              --state-fixture-json "$@"
+          }
+          live_proof() {
+            "$LIGHT" verify-live-state-proof \
+              --checkpoint-in work-light/ckpt-1827840.json \
+              --new-headers-u32le crates/ergo-nipopow-v2-light/testdata/extension_1827841_1827976.u32le \
+              --allow-unconfirmed \
+              --state-fixture-json "$@"
+          }
+          refuse() {
+            if "$@" >/tmp/cli_txid.out 2>&1; then
+              echo "ERROR: accepted: $*" >&2
+              exit 1
+            fi
+            grep -q "expected_tx_id" /tmp/cli_txid.out
+          }
+          refuse state_proof work-light/mainnet_1823986_state_proof.noid.json
+          refuse state_proof "$FIX_A" --expected-tx-id "$WRONG_TX_ID"
+          refuse state_proof "$FIX_A" --expected-tx-id ""
+          refuse live_proof work-light/mainnet_1827976_live_state_proof.noid.json
+          refuse live_proof "$FIX_B" --expected-tx-id "$WRONG_TX_ID"
+          refuse live_proof "$FIX_B" --expected-tx-id ""
+          state_proof work-light/mainnet_1823986_state_proof.noid.json \
+            --expected-tx-id c03f2bea96c4838e3c11cedee978a589b486716c5c42a780ccde8b44b830a98c
+          live_proof work-light/mainnet_1827976_live_state_proof.noid.json \
+            --expected-tx-id d316cf49eaa2d3cfdbbc68760672055439393aa31846d665f3416e55fe45ded4
+          echo "LIGHT_CLI_EXPECTED_TX_ID_GUARD_OK"
+
           echo "=== Untrusted multi-peer fork selection (1-bit tampered peer rejected fail-closed) ==="
           python3 -c '
           b = bytearray(open("release-assets/ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin", "rb").read())
@@ -208,17 +251,21 @@ jobs:
           Buffer.from(h1).copy(chainDesc, 4);
           chainDesc.writeUInt32LE(h0.length, 4 + h1.length);
           Buffer.from(h0).copy(chainDesc, 8 + h1.length);
-          const blk = client.verifyCheckpointBlockState(e.checkpoint_json, chainDesc, JSON.stringify({
+          const boundProofJson = JSON.stringify({
             ad_proofs_hex: fixObj.ad_proofs_hex,
             spent_box_ids: fixObj.spent_box_ids,
             created_boxes: fixObj.created_boxes,
             merkle_tx_proof: fixObj.merkle_tx_proof,
             expected_tx_id: fixObj.merkle_tx_proof.leafData,
             min_confirmations: 0,
-          }));
+          });
+          const blk = client.verifyCheckpointBlockState(e.checkpoint_json, chainDesc, boundProofJson);
           if (!blk.tx_merkle_verified || blk.mature_exact_tail !== false) {
             throw new Error("unexpected npm verifyCheckpointBlockState: " + JSON.stringify(blk));
           }
+          fs.writeFileSync("ckpt-1827976.json", e.checkpoint_json);
+          fs.writeFileSync("chain-desc.u32le", chainDesc);
+          fs.writeFileSync("bound-proof.json", boundProofJson);
 
           // Raw WASM negatives (bypassing JS wrapper) for both exports: absent and null expected_tx_id MUST fail closed
           function callRawExport(fn, bufs) {
@@ -268,6 +315,11 @@ jobs:
           console.log("NPM_LIGHT_WASM_PACKAGE_CI_PASS: wasm=" + wasm.length + " tip=" + v.tip_height + "->" + e.tip_height + " block=" + blk.height);
           EOF
           (cd work-light/consumer-test && node smoke.mjs)
+          node packages/light-wasm/test/checkpoint-selector.mjs \
+            target/wasm32-unknown-unknown/release/ergo_nipopow_v2_light.wasm \
+            work-light/consumer-test/ckpt-1827976.json \
+            work-light/consumer-test/chain-desc.u32le \
+            work-light/consumer-test/bound-proof.json
 
           echo "=== Regression test: verify_exact_tail binds strictly to certified statement tip (PR #1) ==="
           NPV2_CERT_BIN="$PWD/release-assets/ergo-mainnet-1827840-prod128-zisk-stir.npv2.bin" \

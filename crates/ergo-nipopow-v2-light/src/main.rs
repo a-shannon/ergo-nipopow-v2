@@ -72,6 +72,7 @@ enum Cmd {
         zisk_root_vk: Option<String>,
         #[arg(long, default_value_t = false)]
         unsafe_override_vk: bool,
+        /// Transaction ID you requested (64 hex). Overrides the fixture value; without it, the fixture's own expected_tx_id is used.
         #[arg(long)]
         expected_tx_id: Option<String>,
     },
@@ -93,6 +94,7 @@ enum Cmd {
         /// Disable wall-clock future-timestamp drift check (for historical/offline fixtures).
         #[arg(long, default_value_t = false)]
         ignore_clock: bool,
+        /// Transaction ID you requested (64 hex). Overrides the fixture value; without it, the fixture's own expected_tx_id is used.
         #[arg(long)]
         expected_tx_id: Option<String>,
     },
@@ -112,6 +114,7 @@ enum Cmd {
         allow_unconfirmed: bool,
         #[arg(long, default_value_t = false)]
         require_exact_tail_maturity: bool,
+        /// Transaction ID you requested (64 hex). Required when merkle_tx_proof is present; overrides the proof JSON value.
         #[arg(long)]
         expected_tx_id: Option<String>,
     },
@@ -439,7 +442,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
 
             println!(
-                "TRUSTLESS_STATE_PROOF_PASS: cert_h={} avl_transition={}->{} spent={} created={} ad_bytes={} tx_merkle_h={} state_verify={:.2}ms total={:.3}s (3/3 tamper checks rejected)",
+                "TRUSTLESS_STATE_PROOF_PASS: cert_h={} avl_transition={}->{} spent={} created={} ad_bytes={} tx_merkle_h={} verified_tx={} state_verify={:.2}ms total={:.3}s (3/3 tamper checks rejected)",
                 curr_hdr.height,
                 hex::encode(prev_hdr.state_root),
                 hex::encode(ad_res.next_state_root),
@@ -447,6 +450,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 created.len(),
                 ad_bytes.len(),
                 prev_hdr.height,
+                hex::encode(tx_proof.leaf_data),
                 state_ms,
                 t0.elapsed().as_secs_f64()
             );
@@ -584,7 +588,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "UNCONFIRMED"
             };
             println!(
-                "TRUSTLESS_LIVE_TIP_STATE_PROOF_PASS: {} -> {} (+{} plain hdrs, zero STARK) live_h={} status={} conf={} avl_transition={}->{} spent={} created={} ad_bytes={} state_verify={:.2}ms total={:.3}s (3/3 tamper checks rejected)",
+                "TRUSTLESS_LIVE_TIP_STATE_PROOF_PASS: {} -> {} (+{} plain hdrs, zero STARK) live_h={} status={} conf={} avl_transition={}->{} spent={} created={} ad_bytes={} verified_tx={} state_verify={:.2}ms total={:.3}s (3/3 tamper checks rejected)",
                 cp.tip_height,
                 next.tip_height,
                 hdrs.len(),
@@ -596,6 +600,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 spent.len(),
                 created.len(),
                 ad_bytes.len(),
+                hex::encode(tx_proof.leaf_data),
                 state_ms,
                 t0.elapsed().as_secs_f64()
             );
