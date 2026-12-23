@@ -3,73 +3,134 @@
 - Author: A. Shannon
 - Status: Proposed
 - Created: 27-November-2026
-- Last edited: 03-December-2026
+- Last edited: 23-December-2026
 - License: CC0
 - Forking: not needed
-- Client / Verifier Reference Implementation: `https://github.com/a-shannon/ergo-nipopow-v2` (`v0.4.7`; client & verifier reference only — Ergo reference-node server routes are not yet implemented in `ergoplatform/ergo`)
-- Published Browser/Node WASM SDK: `https://www.npmjs.com/package/@ergo-nipopow-v2/light-wasm` (Sigstore provenance attested)
-- Live Browser WASM Demo: `https://a-shannon.github.io/ergo-nipopow-v2/`
+- File format and test vectors: [NiPoPoW V2 format](https://github.com/a-shannon/ergo-nipopow-v2/blob/778ac47a9c8775a91ad654260c9b0792a8ec8167/docs/NIPOPOW-V2-FORMAT.md), called "the Format" below
+- Client and verifier: [`ergo-nipopow-v2` v0.4.8](https://github.com/a-shannon/ergo-nipopow-v2/tree/v0.4.8), with a [WebAssembly package](https://www.npmjs.com/package/@ergo-nipopow-v2/light-wasm) and a [browser demo](https://a-shannon.github.io/ergo-nipopow-v2/)
+- Node routes: draft [`ergoplatform/ergo#3010`](https://github.com/ergoplatform/ergo/pull/3010)
 
 ---
 
 ## 1. Abstract
 
-This specification defines a minimal, opt-in, read-only HTTP REST transport interface allowing Ergo full nodes (and public static mirrors) to serve verified **Ergo NiPoPoW V2** (`V2Production128`) certificates, exact modern continuation tails, and immutable Level-1 prefix proof archives to browser, mobile, and desktop light clients.
+This EIP adds four optional, read-only HTTP routes to Ergo full nodes. They serve **NiPoPoW V2** certificates, the recent headers that complete them and an archive for renewing them. A browser, mobile or desktop client downloads about 6 MiB, verifies it locally from genesis, then follows the chain with ordinary block headers.
 
-The extension requires **zero hard fork, zero soft fork, zero miner change, zero consensus rule modification, and zero proving overhead on serving nodes**. A serving node only stores and serves static, content-addressed files (**`~17.5 MiB`** total when serving both `Dual` and `ZisK STIR` `.gz` certificates + `.gz` tail + L1 archive, or **`~12.6 MiB`** for `ZisK STIR` `.gz` + `.gz` tail + L1 archive) that every client verifies fail-closed from genesis against compile-time or governance-pinned verifying keys.
+Consensus, mining and existing routes do not change. A serving node stores a few static files and computes no proof. Clients do not have to trust it.
 
 ---
 
 ## 2. Motivation
 
-Ergo NiPoPoW V2 certifies the entire canonical header chain from genesis (`1..=n`, `407+ MiB` raw headers) under profile `V2Production128` (**128-bit analytical protocol sampling/race error `<= 2^-128.35 < 2^-128`** under a `2^80 + 1` native PoW query budget and mining-clock resource model with an honest fresh candidate, reported separately from ZisK STARK soundness `~2^-128` JBR [combined `<= 2^-127.16`], 256-bit hash collision assumptions, and Ergo's common-prefix premise `ε_CP`) in **`5.99 MiB`** (`ZiskStirV14` `.gz` + exact tail `.gz`) or **`6.23 MiB`** (`DualZiskV14OpenVmV21` `.gz` + exact tail `.gz`), verifiable inside an `~859 KiB` gzip-9 pure-Rust WebAssembly module (`ergo_nipopow_v2_light.wasm`, bundled in `@ergo-nipopow-v2/light-wasm`, `~865 KiB` npm tarball) with zero prover SDK and zero trusted setup.
+A certificate with the profile `V2Production128` proves a chain of headers from genesis to a height `n`. The published one stops at `n = 1,827,840`, after 407 MiB of headers. With its tail it takes 5.99 MiB, or 6.23 MiB when it carries a second proof.
 
-After one cold sync, a returning light client persists a `5.6 KiB` `LightCheckpoint` (or bounded-rollback `LightSyncState`) and extends indefinitely in bounded chunks (`<= 2,048` headers/chunk) using standard Ergo headers (`~160 KiB/day`, enforcing Ergo's `+20 min` future-timestamp drift rule by default) via existing node `/blocks/chainSlice` endpoints, verifying authenticated AVL+ `ADProofs` state transitions and Scorex transaction Merkle proofs locally without trusting any API server.
+These files come from one release page today. Once nodes serve them:
 
-Standardizing how Ergo nodes advertise and serve NiPoPoW V2 bundles unlocks:
-1. **Untrusted multi-peer cold sync** (`compare-certs` / `select_best`) directly across independent Ergo nodes instead of relying on a single release host.
-2. **Permissionless incremental renewal** by distributing the `6.58 MiB` Level-1 proof archive (containing the 14 immutable frozen prefix L1 proofs covering `99.5%` of history) alongside the latest certificate.
-3. **Drop-in wallet integration** (browser extensions, mobile wallets, serverless dApps) with predictable caching, strict fail-closed DoS bounds, and explicit finality-tier guarantees.
-
----
-
-## 3. Security, Wire Encoding & Non-Trust Model
-
-Serving nodes are **completely untrusted**. Every light client MUST enforce fail-closed verification locally before trusting any header, `stateRoot`, or `transactionsRoot`:
-
-1. **Mandatory Profile Check & Wire Discriminants:**
-   - Reject any certificate, persisted `LightCheckpoint`, or `LightSyncState` whose `statement.profile != ProfileId::V2Production128` or `sampled_eligible != true`.
-   - **Normative serialization note (`bincode 1.3.3` fixed-int little-endian, `reject_trailing_bytes`):** Logical `ProfileId::V2Production128` has logical ID `3`, while `V2Certificate` bincode encoding uses 0-based enum ordinals (`u32` little-endian):
-     - `StructuralBackend`: `OpenVmSwirlV21 = 0`, `ZiskStirV14 = 1`, `DualZiskV14OpenVmV21 = 2`.
-     - `ProfileId`: `V2Production = 0`, `V2LegacyR15 = 1`, `V2Production128 = 2`.
-   - Any HTTP metadata field (`profile: "V2Production128"`) is strictly informational; clients MUST verify the deserialized `statement.profile` field inside the STARK-committed `BootstrapStatement`.
-2. **Pinned Verifying Keys, Stage Pinning & Dual vs Light Verification Scope:**
-   - Verify the structural proof strictly against compile-time or governance-pinned path-independent verifying keys reproduced from source (`scripts/verify_reproducible_vks.sh`, reproducing all 3 ZisK ROM roots and the OpenVM `leaf-segment` `.vmexe`). Clients MUST NOT trust a `ziskRootVk` advertised by an untrusted `/nipopow/v2/info` endpoint; production verifier APIs MUST refuse non-pinned VKs unless an explicit unsafe testing opt-in is invoked.
-   - ZisK proofs MUST be verified against the pinned STIR (`--minimal`) stage (`saved.proof.compressed == true`, `VADCOP_FINAL_COMPRESSED_VK_BLAKE3`); uncompressed FRI proofs MUST be rejected.
-   - `ZiskStirV14`: 128-bit `ethereum/soundcalc` JBR (`BLAKE3-256`, STIR `--minimal`).
-   - `DualZiskV14OpenVmV21` (**full verifier**, e.g. `ergo-nipopow-v2-aggregator --no-default-features`): verifies **BOTH** 128-bit ZisK STIR and OpenVM `v2.1.0` SWIRL/WHIR (100-bit proven RBR security, zkSecurity-audited & partially Lean-verified defense-in-depth) over the byte-identical `BootstrapStatement`.
-   - `DualZiskV14OpenVmV21` (**lightweight / WASM verifier**, e.g. `ergo-nipopow-v2-light`): verifies ONLY the 128-bit ZisK STIR half and MUST explicitly report `openvm_half_verified = false` (`verified_proof = "ZiskStirV14_only (OpenVM half unverified in light verifier)"`), never claiming full dual verification.
-   - Standalone `OpenVmSwirlV21` MUST NOT be accepted in strict 128-bit mode.
-3. **Fiat-Shamir Audit Binding:** Recompute `audit_seed = SHA-512("Ergo-NiPoPoW-V2/audit/v2/1\0" || BE64(|x|) || x || BE64(|pi_s|) || pi_s)` and verify all `982 × S` geometric Autolykos v1/v2 PoW openings across all `S` work scales (`13,748` openings for the 14-scale `v0.4.0` snapshot) against `statement.mmr_root`.
-4. **Strict Exact-Tail Tip Binding, Bounded Rollback & Finality Tiers:**
-   - Verify every header in `(bootstrap_height, tip_height]` natively (canonical codec, `1..=514` B, parent link, strict timestamps, EIP-37 DAA anchored strictly to `statement.bootstrap_eip37_anchors`, Autolykos v2 PoW) AND confirm the tail ends at the exact `(tip_height, tip_id, total_work)` certified in `statement`.
-   - On plain-header continuation beyond `snapshotTipHeight`, HTTP streaming clients syncing from untrusted nodes and live WASM continuation entrypoints (`now_ms > 0`) MUST fetch/verify/discard headers in bounded chunks (`<= 2,048` headers/call, enforced before header verification; offline/local `.u32le` extension decoders retain larger wire caps of `16 MiB` compressed / `32 MiB` raw), enforce Ergo's `+20 min` future-timestamp drift rule by default when a clock is available, maintain a bounded rollback window (e.g. `128` blocks) with heaviest-work fork choice to handle natural tip reorgs, and explicitly distinguish three finality tiers:
-     - **Unconfirmed (`< 64` confirmations):** requires explicit opt-in (`allow_unconfirmed`) for inspection only.
-     - **`k_0 = 64` Confirmed (`confirmed_k0 == true`):** Ergo's standard PoW common-prefix confirmation depth (`~2 hours`) under honest-majority / heaviest-chain fork choice.
-     - **128-Bit Exact-Tail Mature (`mature_exact_tail == true`):** satisfies the stateless NiPoPoW V2 exact-tail cumulative work guard `Σ_{r=H+64}^{tip} D(r) >= 2,083 · modern_cap(...)` plus the old-origin guard (`~3,854` blocks on the `v0.4.0` snapshot) under the theorem premises (including an honest fresh peer candidate), without relying on `ε_CP`.
-5. **Multi-Peer Fork Selection:** Query at least 2 independent peers when available, reject every failing, future-dated (`> now + 20 min`), or excessively stale peer fail-closed, and select the heaviest valid chain deterministically via `select_best`, breaking equal-work ties on the immutable 32-byte `query_header_id` chain commitment (never on malleable proof container bytes).
+1. a new client can compare several independent nodes during its first sync;
+2. anyone can make a newer certificate from a 6.58 MiB archive, whose frozen proofs cover 99.5% of the history;
+3. wallets can rely on fixed addresses, size limits and caching rules.
 
 ---
 
-## 4. Opt-In REST API Specification (Normative)
+## 3. Client verification
 
-A node enabling `ergo.node.nipopowV2.serve = true` exposes four read-only, cache-friendly HTTP endpoints under `/nipopow/v2/`. All endpoints MUST support standard CORS headers (`Access-Control-Allow-Origin: *` when public REST is enabled) so browser WASM wallets can connect directly.
+MUST, SHOULD and MAY have the meaning given in BCP 14. The Format gives the exact bytes, formulas and keys.
+
+Nothing in `/info`, in an HTTP header or in a node's JSON is a proof.
+
+### 3.1 Certificate and tail
+
+A client MUST NOT use a certificate unless all five checks pass. The proof shows that the headers from genesis to `n` are linked and have the right difficulties, but not their proof of work. The audit checks the work on headers drawn at random, and the tail gives every recent header.
+
+1. **Encoding.** The file starts with `NPV2MMR1` and decodes with bincode 1.3.3, fixed-width little-endian integers and no byte left over. Its statement has the profile `V2Production128` (logical ID 3, encoded as 2) and `sampled_eligible = true`, which means enough certified work for this profile. A checkpoint is what a client saves of its verified state: the statement, a verified header and its total work (Format section 9). When loaded from storage, it gets the same two checks.
+2. **Proof.** The ZisK proof is in its compressed STIR form and verifies with the client's own keys, for the SHA-256 of the exact statement bytes. The client MUST NOT take a key from a server. It refuses an uncompressed FRI proof and a file with only an OpenVM proof. When a file carries both proofs (`DualZiskV14OpenVmV21`), a light client verifies the ZisK one and MUST report `openvm_half_verified = false`. A full verifier checks both.
+3. **Work audit.** From the statement and the complete proof, the client derives by hashing 982 positions at each scale of cumulative work. The file has the header that covers each position. Every such header is canonical, has valid Autolykos proof of work, spans a range of work equal to its difficulty and belongs to the header tree of the statement (`mmr_root`).
+4. **Tail.** The tail has every header from `b + 1` to `n`, where `b` is the bootstrap height in the statement. Starting from the bootstrap header, each one is canonical, names the previous one as its parent and has a later timestamp, the EIP-37 difficulty that follows from the statement's anchors and valid proof of work. The last one has the height, ID and total work given in the statement.
+5. **Height in use.** A header at height `H` in the tail can be relied on when `H + 63 <= n` and enough work follows it (Format section 8.1). `queryMatureHeight` is the highest such height.
+
+The proof guarantees the other values in the statement, such as sums and maxima over old headers. Clients need not check them again.
+
+The sampling error is at most `2^-128.35` against `2^80 + 1` proof-of-work queries, provided that one of the compared candidates is honest and recent. Format section 1 gives the complete assumptions and the separate figures for the proof systems.
+
+### 3.2 Current and historical results
+
+A certificate does not show that `n` is recent. The published one ends on 13 July 2026 and is still a valid starting point.
+
+Before presenting a result as current, a client MUST follow the chain to the network's tip (section 4.6), refusing any header dated more than 20 minutes after its clock. It MUST then apply an age limit to the timestamp of the last header it verified. The wallet chooses this limit. A limit on the age of the certificate does not replace it, and would refuse good starting points.
+
+Without an age limit or a clock it trusts, the client MUST present the result as historical.
+
+### 3.3 Several nodes and reorganizations
+
+A client SHOULD query at least two nodes with different operators. It drops every candidate that fails a check, brings the others up to date and keeps the one with the most total work at its verified tip. At equal work, the smaller tip ID wins. IDs are compared as unsigned bytes from first to last. If only one candidate is left, the client cannot tell whether a better chain was withheld.
+
+Candidates can start from certificates of different ages, each verified at its own height `H`. A client MAY rank certificates to choose where to start (Format section 8.2), but MUST compare all verified candidates at their tips.
+
+While following the chain, a client keeps its tip, up to 128 earlier checkpoints and that of the certificate. After a reorganization it verifies the other branch from one of them, or from a certificate if none connects. It MUST NOT replace its tip by one that loses under the rule above.
+
+The check of a block holds only while the client knows that this block is on the chain of its current tip. A switch or a restart without the old tip can end this. The client MUST then check the block again.
+
+### 3.4 Finality
+
+With a verified tip at height `N`, a block at height `H` on its chain has `N - H` confirmations. A client MUST give finality at its current tip, not an earlier one: a better chain can be shorter, and higher difficulty asks for more work. It MUST keep three results apart.
+
+- **Unconfirmed:** fewer than 64 confirmations. Shown only on explicit request.
+- **Confirmed** (`confirmed_k0`): at least 64 confirmations, about two hours. This relies on the usual assumption that most mining power is honest.
+- **Mature** (`mature_exact_tail`): the block also meets the work conditions of Format section 10.2. Like every result here, it needs an honest and recent candidate among those compared (section 3.3). It took 4,178 blocks at the published snapshot.
+
+### 3.5 What a verified block proves
+
+Section 4.6 describes how a client verifies a block. A wallet MUST NOT claim more than what it checked.
+
+| Claim about block `H` | What the client needs |
+|---|---|
+| These boxes were spent and these were created (a box created and spent inside the block does not appear) | The AD proof, replayed from the state root of `H-1` to that of `H` |
+| It contains the transaction with this ID | A Merkle path that starts from an ID the client already expects |
+| This transaction has these inputs and outputs | The bytes of the transaction, which hash to this ID and which the client parses itself |
+| The order of transactions, the signatures they carry, and boxes created and spent inside the block | All transaction and witness IDs, recomputed, and the Merkle root they give |
+
+A Merkle path proves an ID, not the content that a node displays next to it. State roots and IDs commit to serialized bytes. After checking them, a wallet MUST parse these same bytes with a complete Ergo deserializer and take every field it shows from the result, amounts included. A node's JSON can divide the bytes into other fields, and so show other payments, without changing any hash (Format section 10.4).
+
+The client does not run scripts or verify signatures. Neither does it know from this block alone that a box is still unspent. A balance needs evidence up to the current tip.
+
+---
+
+## 4. HTTP interface
+
+A node with `ergo.node.nipopowV2.serve = true` serves the routes below under `/nipopow/v2/`. The setting is off by default. A static mirror can publish the same files, and clients verify them in the same way.
+
+**Requests.** Each route accepts GET and HEAD. Names and values are case-sensitive and compared after percent-decoding. The server MUST answer 400 to an unknown, repeated or empty parameter and to a value not listed here, so that a mistyped request never returns another file. Every route except `/info` accepts `tip=<height>`, a decimal integer from 1 to 2147483647 without sign or leading zero, to ask for the snapshot at that height.
+
+**Status codes.**
+
+| Code | Meaning |
+|---|---|
+| 200 | The whole file follows |
+| 304 | The client's copy, named in `If-None-Match`, is still the one served |
+| 400 | Invalid parameters |
+| 404 | The server does not have this file, encoding or snapshot |
+| 503 | No valid bundle, node not ready, or snapshot not on the node's best chain |
+
+A client treats any other answer as "not available here" and MUST NOT use a partial body. Ergo nodes answer 400 to unknown paths, so a 400 to `/info` without parameters means that the node does not have these routes.
+
+**Exact bytes.** `encoding=gzip` selects a file that is itself gzip data. It is not HTTP compression. Servers and proxies MUST send the file unchanged and without `Content-Encoding`.
+
+**Caching.** Each file has a strong `ETag`: the SHA-256 of its bytes, in lowercase hexadecimal between double quotes. `/info` needs none. Responses with status 200 or 304 carry `Cache-Control: public, no-cache, no-transform`, so a cache asks again before reusing a file. A height does not identify a file: after a reorganization or a renewed proof, the same height has other bytes. Errors carry `Cache-Control: no-store`.
+
+**Browsers.** Responses carry `Access-Control-Allow-Origin: *` and expose `ETag, Content-Encoding, Content-Length, Cache-Control`. Preflight responses allow the `If-None-Match` header.
+
+**Size limits.** A client MUST stop at these limits while downloading and while decompressing. It MUST refuse a gzip file with a second member or any byte after the first one.
+
+| File | gzip | Raw or decompressed |
+|---|---:|---:|
+| Certificate | 12 MiB | 16 MiB |
+| Tail | 8 MiB | 16 MiB |
+| L1 archive | 16 MiB | 64 MiB |
+| `/info` | | 64 KiB |
 
 ### 4.1 `GET /nipopow/v2/info`
 
-Returns lightweight JSON metadata describing the locally cached snapshot(s) and current node tip height.
-
-**Normative JSON encoding note:** `ziskRootVk` MUST be encoded as an array of 4 decimal strings (NOT bare JSON numbers), because all four `u64` limbs exceed JavaScript `Number.MAX_SAFE_INTEGER` (`2^53 - 1`) and limbs 0 and 3 exceed JVM signed `Long.MaxValue` (`2^63 - 1`). Clients MUST treat `ziskRootVk` in `/info` strictly as informational discovery metadata to compare against their own compile-time or governance-pinned verifying key.
+Describes the snapshot served now, as JSON.
 
 ```json
 {
@@ -97,60 +158,77 @@ Returns lightweight JSON metadata describing the locally cached snapshot(s) and 
 }
 ```
 
+- `ziskRootVk` is four decimal strings, because these numbers can exceed what JavaScript and signed 64-bit integers can hold.
+- `artifacts` lists the files that the node stores. Raw copies, when present, are `dualCertRaw`, `ziskStirCertRaw` and `tailRaw`. A file not listed gives 404.
+- `nodeFullHeight` is the height of the node's last full block.
+
+These values are hints. A client SHOULD use them as follows.
+
+1. Before downloading, compare `profile` and `ziskRootVk` with its own. If they differ, it cannot verify this snapshot.
+2. Request each file with `tip=<snapshotTipHeight>`, then compare its size and SHA-256 with `artifacts`.
+3. On any difference, drop all files of this snapshot and read `/info` again, since the node may have changed snapshots in between. If it fails again, use another node.
+
 ### 4.2 `GET /nipopow/v2/certificate?backend=zisk-stir|dual&encoding=gzip|raw`
 
-* Returns the binary `V2Certificate` (`bincode 1.3.3` fixed-int little-endian, optionally gzip-9 compressed).
-* **Defaults:** `backend=zisk-stir`, `encoding=gzip`.
-* **Headers:**
-  * `Content-Type: application/octet-stream`
-  * `ETag: "<sha256>"`
-  * `Cache-Control: public, max-age=31536000, immutable` (when queried with `&tip=<height>`)
-* **Hard Caps (DoS protection — MUST be enforced while streaming & decompressing):** Clients MUST reject compressed (`0x1f 0x8b`) payloads exceeding **`12 MiB`**, uncompressed/decompressed `V2Certificate` payloads exceeding **`16 MiB`**, multi-member gzip streams or any trailing bytes after the single gzip member trailer, and any trailing bytes after `V2Certificate`.
+Returns the certificate as `application/octet-stream`. The defaults are `zisk-stir` and `gzip`. A node MAY offer a single backend or encoding. All the certificates of a snapshot contain the same statement.
 
 ### 4.3 `GET /nipopow/v2/tail?encoding=gzip|raw`
 
-* Returns the length-prefixed `.u32le` stream of canonical raw Ergo headers (`1..=514 B` each) for `(bootstrapHeight, snapshotTipHeight]` (`~1.30 MiB` gzip-9 / `1.75 MiB` raw).
-* **Hard Caps:** Clients MUST reject compressed tail streams exceeding **`8 MiB`**, uncompressed/decompressed streams exceeding **`16 MiB`**, multi-member gzip streams or any trailing bytes after the single gzip member trailer, or any header frame outside `1..=514 B`.
+Returns the headers from `bootstrapHeight + 1` to `snapshotTipHeight` as `application/octet-stream`. Each header is preceded by its length as a 4-byte little-endian integer, from 1 to 514. The default is `gzip`. The published tail has 8,196 headers.
 
 ### 4.4 `GET /nipopow/v2/l1-archive`
 
-* Optional endpoint serving `zisk-l1-<tip>-prod128-archive.tar.gz` (`~6.58 MiB`, 17 L1 proofs containing the 14 immutable frozen Level-1 prefix proofs covering `99.5%` of history plus the 3 tail/bridge/suffix L1 proofs) so any community operator or CPU-only prover (`scripts/renew_zisk_cpu.sh`) can produce a fresh certificate without re-proving historical epochs.
+Optional. A certificate is built from Level-1 proofs, which each cover a range of heights. This route returns them as a `.tar.gz` archive, so that a newer certificate can be made without proving the old history again. The published one has 17 proofs, 14 of them frozen up to height 1,818,624. Verifying a certificate does not need it.
 
-### 4.5 Local Node Pre-Check Before Serving
+### 4.5 Checks before serving
 
-A full node accepting an externally supplied certificate into its `/nipopow/v2/*` static cache MUST first run `ergo-nipopow-v2-aggregator verify-cert` (or `ergo-nipopow-v2-light verify-cert` for `zisk-stir`-only mirrors) locally against pinned VKs and confirm `statement.tip_id` matches the node's own canonical header at `statement.tip_height`.
+Before a node serves a bundle, its operator MUST verify the certificate and tail with pinned keys, for example with `ergo-nipopow-v2-aggregator verify-cert`, or with `ergo-nipopow-v2-light verify-cert` when only the ZisK proof is offered.
 
-### 4.6 Live Continuation & Block State Verification Beyond `snapshotTipHeight` (Existing Node Endpoints)
+For every request, the node MUST check that `snapshotTipId` is the header at `snapshotTipHeight` on its own best chain, and answer 503 if it is not. A new snapshot SHOULD replace the old one as a whole, for example by switching a symbolic link to a new directory. Files being served SHOULD NOT be overwritten. `/info` and each `ETag` then always describe the bytes sent.
 
-No new node endpoint is required to sync past `snapshotTipHeight`:
-1. HTTP streaming clients fetch strictly contiguous JSON headers in `(fromHeight, toHeight]` in bounded verified chunks (`<= 2,048` headers/chunk, fetched in `256`-header slices via the existing Ergo node endpoint `GET /blocks/chainSlice?fromHeight=<h1>&toHeight=<h2>` using lossless 64-bit integer JSON parsing) and discard each raw chunk immediately after advancing their checkpoint / rollback ring (offline/local `.u32le` extension decoders retain the `16 MiB` compressed / `32 MiB` raw caps).
-2. Client encodes each header into canonical Scorex binary form (`.u32le` stream) and passes it to `extend-tail` / `wasm_extend_tail_at_time` / `wasm_advance_or_reorg_at_time` (with live WASM calls enforcing the `<= 2,048`-header cap before header verification), verifying `BLAKE2b-256` header IDs, parent links, strict timestamps (`+20 min` future-drift guard enabled by default), EIP-37 DAA retargets, and native Autolykos v2 PoW.
-3. For an authenticated AVL+ state-root transition and transaction inclusion check on any block `h` within the bounded descending header-chain window (**up to `8,192` blocks behind `checkpoint.tip_height`** in the reference light verifier, covering both `k_0 = 64` confirmations and the `~3,854`-block 128-bit exact-tail maturity lag; older historical blocks are verified via snapshot `query_height` or historical header proofs):
-   - Fetch the descending raw header chain `[tipHeight, ..., h, h - 1]` (authenticated backwards via `BLAKE2b-256` parent hashes from `checkpoint.tip_id`, verifying `header[0].state_root == checkpoint.tip_state_root`),
-   - Fetch `GET /blocks/<certifiedBlockId>` (using the exact `id` from the certified header chain, never `/blocks/at/<h>`) to obtain `adProofs.proofBytes` and `blockTransactions.transactions` (validating 64-hex `tx.id` on every transaction), extracting exact `StateChanges` (`toLookup ++ toRemove ++ toAppend` matching `ErgoState.stateChanges` / `boxChanges`, rejecting duplicate external spends, requiring `Some(_)` on external pre-block `dataInput` lookups, and permitting `None` strictly when the `dataInput` box ID is cryptographically authenticated in `created_boxes` and committed into `curr_header.state_root`; ephemeral same-block outputs that are created, read as `dataInput`, and spent all within one block require full `BlockTransactions` authentication against `transactions_root`), and
-   - Fetch `GET /blocks/<certifiedBlockId>/proofFor/<txId>` and verify `merkle_tx_proof.leafData == expected_tx_id` against `curr_header.transactions_root` (rejecting empty or missing `expected_tx_id`).
-   - Note: This proves the block's authenticated AVL+ UTXO state-root transition and transaction Merkle inclusion (not full ErgoScript validation of the block; current spendability/balance queries additionally require checking that an output remains unspent at the latest confirmed tip).
+The reference node reads one directory. Its `info.json` has the fields of section 4.1, except `nodeFullHeight`. The comments in the node's `application.conf` give the file names.
 
----
+### 4.6 Following the chain and verifying blocks
 
-## 5. Future P2P Transport Extension (Non-Normative)
+This uses existing node routes. Clients read JSON integers without rounding them.
 
-P2P advertisement (e.g., an optional Ergo `PeerFeature` carrying `(specVersion, snapshotTipHeight, snapshotTipId, backendsMask)` and new message codes) is **explicitly out of scope for this EIP**. A future follow-up EIP may standardize P2P discovery once the REST endpoints in Section 4 are deployed and measured on mainnet nodes.
+**New headers.** `GET /blocks/chainSlice?fromHeight=<h1>&toHeight=<h2>` gives the headers above `h1` up to `h2`. The client requires each height exactly once and ignores rows outside this range. It encodes every header in binary form, computes its ID and makes the same checks as in the tail (section 3.1), starting from its checkpoint. The reference client verifies at most 2,048 headers per call and then discards them.
 
----
+**A block at height `H`** (`H >= 2`, at most 8,190 blocks below the verified tip):
 
-## 6. Backwards Compatibility & Deployment Cost
+1. Fetch the headers from the tip down to `H-1`. Each one is the parent of the one before. This authenticates the block ID, the state roots of `H-1` and `H`, and the transactions root and AD proofs root of `H`.
+2. Fetch `GET /blocks/<id>` with that ID, never with a height. The BLAKE2b-256 hash of `adProofs.proofBytes` equals `adProofsRoot` in the header.
+3. Replay the changes of the block on the AD proof: all data inputs, then the boxes spent, then the boxes created (Format section 10 and Appendix A). The result is exactly the state root of `H`.
+4. For a transaction, fetch `GET /blocks/<id>/proofFor/<txId>` with the expected ID. `leafData` equals this ID and the path leads to the transactions root. A path without an expected ID is refused.
 
-- **Consensus impact:** None (`Forking: not needed`).
-- **Existing clients/nodes:** Completely unaffected; endpoints are disabled by default unless `ergo.node.nipopowV2.serve = true`.
-- **Disk & RAM overhead on serving node:** `~17.5 MiB` static disk (`~12.6 MiB` for `zisk-stir`-only), zero per-request CPU/GPU proving cost, fully cacheable behind standard HTTP CDNs and `ETag` headers.
+When a transaction reads, as a data input, a box created and spent in the same block, step 3 cannot authenticate that read. The client refuses the block unless it also verifies the whole transaction section.
+
+An older block needs a certificate or checkpoint closer to it.
 
 ---
 
-## 7. Reference Measurements (`v0.4.0`–`v0.4.7`, `1,827,840` Mainnet Headers)
+## 5. P2P transport
 
-- **Cold browser/V8 WASM sync (`ZiskStirV14` `.gz` + exact tail `.gz`):** `5.99 MiB` download, `~4.4–4.7 s` verification inside `ergo_nipopow_v2_light.wasm` (`~859 KiB` gzip-9, zero JS imports, panic-free AVL+ verifier).
-- **Cold native CPU Dual-Proof sync (`DualZiskV14OpenVmV21` `.gz` + exact tail `.gz`):** `6.23 MiB` download, `3.535 s` verifying both 128-bit ZisK STIR (`2 ms`) and 100-bit proven-RBR OpenVM SWIRL/WHIR (`222 ms`).
-- **Returning-user live sync (`extend-tail` / chunked catch-up):** `~160 KiB/day`, `~28–50 ms` per 136–256 headers in V8 WASM (zero STARK).
-- **Live multi-tx block `ADProofs` + Tx Merkle in V8 WASM:** `~2.8–38.7 KiB` `ADProofs` verified in `~0.05–2.0 ms` (e.g. mainnet `1,827,976` `2.8 KiB` in `0.05 ms` native, `1,828,096` 4-tx block with intra-block spends `10.5 KiB` in `1.9 ms` V8, `1,828,095` with `dataInputs` `38.7 KiB` in `1.4 ms` V8).
-- **Permissionless CPU-only leaf renewal (`scripts/renew_zisk_cpu.sh`):** `10 min 09 s` on 16-core x86_64 CPU (0 GPU, `43.12 GiB` peak RSS).
+Announcing or sending certificates over the P2P network is out of scope. A later EIP can define it once these routes have been measured on mainnet nodes.
+
+---
+
+## 6. Compatibility and cost
+
+- No fork. Nodes that do not enable the setting behave as before.
+- Serving node: 17.5 MiB of disk for both backends, the tail and the archive, or 12.6 MiB with ZisK only. No proving.
+- Client: a 5.4 MB WebAssembly file, about 0.86 MB with gzip. Following the chain costs about 0.9 MB of JSON headers a day.
+
+---
+
+## 7. Measurements
+
+These were taken with versions 0.4.0 to 0.4.7 on the published snapshot. They are not requirements.
+
+| Operation | Download | Time |
+|---|---:|---:|
+| First sync in V8, ZisK proof and tail | 5.99 MiB | 4.4 to 4.7 s |
+| First sync, native, both proofs and tail | 6.23 MiB | 3.5 s |
+| 136 to 256 new headers in V8 | | 28 to 50 ms |
+| State change of one block, 2.8 to 38.7 KiB of AD proof | | 0.05 to 2 ms |
+| Proof of one segment of 63 headers on 16 CPU cores, 43 GiB of RAM. A renewal needs several segments and the proofs that join them. | | 10 min 9 s |
